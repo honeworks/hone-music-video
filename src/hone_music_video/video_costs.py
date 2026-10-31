@@ -31,7 +31,7 @@ from hone_music_video._files import write_json
 from hone_music_video.project import Project
 from hone_music_video.records import Version, Words
 from hone_music_video.workflow import ALL_STAGES as STAGES
-from hone_music_video.workflow import ITEM, NAME
+from hone_music_video.workflow import ITEM, NAME, stages_for
 
 # the planners: their calls are hone-models' chat spans (the frame plan's many calls, 0026)
 CHAT_STAGES = ("lyrics", "plan")
@@ -229,13 +229,14 @@ def planner_calls(calls: list[Call] | None, attempts: list[Attempt], forks: dict
 def summary(
     project: Project, attempts: list[Attempt], priced: list[Priced], store: Path, found: bool
 ) -> Costs:
-    """The parts of every stage and the totals."""
-    parts = {(s, p): Part() for s in STAGES for p in ("first", "reruns", "redos")}
-    for attempt in attempts:
+    """The parts of every stage of the project's kind of run and the totals (0036)."""
+    mine = stages_for(project.settings)
+    parts = {(s, p): Part() for s in mine for p in ("first", "reruns", "redos")}
+    for attempt in (a for a in attempts if a.stage in mine):
         parts[attempt.stage, attempt.part].time_ms += round(
             (attempt.end - attempt.start).total_seconds() * 1000
         )
-    for attempt, cost in priced:
+    for attempt, cost in ((a, c) for a, c in priced if a.stage in mine):
         part = parts[attempt.stage, attempt.part]
         part.calls += 1
         part.unknown_calls += cost is None
@@ -248,7 +249,7 @@ def summary(
             reruns=parts[s, "reruns"],
             redos=parts[s, "redos"],
         )
-        for s in STAGES
+        for s in mine
     ]
     rows = [(s.where, p) for s in stages for p in (s.first, s.reruns, s.redos)]
     added = [p for s in stages for p in (s.reruns, s.redos)]

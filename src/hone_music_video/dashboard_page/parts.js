@@ -29,7 +29,7 @@ export function gateBar(ctx, gate, text, { approvable = true, approve, extra = n
 
 // The check each checked gate shows; while it reports errors the gate cannot be approved, and its stage is
 // run again with a note instead (D-015), or at the lyrics gate the owner fixes the times (0018).
-const CHECK_OF = { review_lyrics: "lyrics_check", review_plan: "plan_check" };
+const CHECK_OF = { review_lyrics: "lyrics_check", review_plan: "plan_check", review_stills: "stills_check" };
 
 export function blocked(ctx, gate) {
   return (ctx.records[CHECK_OF[gate]]?.errors.length || 0) > 0;

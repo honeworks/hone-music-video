@@ -1,5 +1,6 @@
 """The `hone-music-video` command: dashboard, new, run, resume, status, approve, reject, lyrics-timing,
-check-shots, frame (the scenes' pictures, 0027), remake, redo, motion, pause, assemble, export, costs.
+check-shots, frame (the scenes' pictures, 0027), brief and stills (0036), remake, redo, motion, pause,
+assemble, export, costs.
 
 Exit codes: 0 success (a run that stops at a gate too), 1 failure (a failed run, an error printed as
 `error: ...`, or `check-shots` finding errors), 2 usage error."""
@@ -16,7 +17,7 @@ import hone_flow as fk
 
 from hone_music_video import _cli_frame as frame_commands
 from hone_music_video import _cli_redo as redo_commands
-from hone_music_video import frame_stages, runs, runs_redo
+from hone_music_video import frame_stages, provided, runs, runs_redo, runs_stills, stills_brief
 from hone_music_video.adapters.hone_models import HoneModels
 from hone_music_video.dashboard import Dashboard
 from hone_music_video.editor_files import export
@@ -24,6 +25,7 @@ from hone_music_video.errors import InvalidInput, MusicVideoError
 from hone_music_video.owner_timing import parse_spec
 from hone_music_video.ports import Models
 from hone_music_video.project import GivenSheet, Material, Project, create_project, open_project
+from hone_music_video.records import Report
 from hone_music_video.settings import PACES, parse_settings
 from hone_music_video.shots_check import check_shots
 from hone_music_video.video_costs import Costs, costs
@@ -49,7 +51,7 @@ def _given(flag: str, text: str) -> GivenSheet:
 
 def _new(args: argparse.Namespace) -> int:
     given: dict[str, Any] = json.loads(Path(args.settings).read_text()) if args.settings else {}
-    options = {"pace": args.pace, "mood": args.mood}  # 0009
+    options = {"pace": args.pace, "mood": args.mood, "stills": args.stills}  # 0009, 0036
     settings = parse_settings(given | {k: v for k, v in options.items() if v is not None})
     models = _models(args.fake_models)
     for line in frame_stages.image_notices(settings, models):
@@ -106,19 +108,38 @@ def _lyrics_timing(project: Project, specs: list[str]) -> int:
     return 1 if saved.report.errors else 0
 
 
+def _print_report(report: Report, shots: int) -> int:
+    for kind, problems in (("error", report.errors), ("warning", report.warnings)):
+        for p in problems:
+            print(f"{kind:<7}  {p.where:<6}  {p.rule:<17}  {p.message}")
+    print(f"{shots} shots: {len(report.errors)} errors, {len(report.warnings)} warnings")
+    return 1 if report.errors else 0
+
+
 def _check_shots(project: Project) -> int:
-    """The shot list of the frame plan checked again (design §5.2): every error and warning with its
-    shot, rule and amount; exit 1 when there are errors."""
+    """The shot list of the frame plan (or the imported stills' shots, 0036) checked again (design §5.2):
+    every error and warning with its shot, rule and amount; exit 1 when there are errors."""
     timeline = runs.stage_outputs(project, "review_lyrics")["review_lyrics"]
+    if project.settings.stills == "provided":
+        shots = provided.shots_of(project)
+        if timeline is None or shots is None:
+            raise InvalidInput(f"{project.id} has no stills imported yet (`hone-music-video stills`)")
+        return _print_report(provided.check_provided(shots, timeline, project.settings), len(shots.shots))
     if timeline is None or not frame_stages.has_plan(project):
         raise InvalidInput(f"{project.id} has no shot list yet; run it until the scenes are planned")
     shots = frame_stages.as_shots(frame_stages.read_shots(project))
     report = check_shots(shots, timeline, sorted({c for s in shots.shots for c in s.cast}), project.settings)
-    for kind, problems in (("error", report.errors), ("warning", report.warnings)):
-        for p in problems:
-            print(f"{kind:<7}  {p.where:<6}  {p.rule:<17}  {p.message}")
-    print(f"{len(shots.shots)} shots: {len(report.errors)} errors, {len(report.warnings)} warnings")
-    return 1 if report.errors else 0
+    return _print_report(report, len(shots.shots))
+
+
+def _stills(project: Project, zip_path: str) -> int:
+    """`stills`: a zip of stills with its metadata imported and checked (0036 §5); its findings; exit 1
+    when the import has errors (the gate cannot be approved with them)."""
+    found = runs_stills.import_stills(project, zip_path)
+    code = _print_report(found.report, len(found.shots.shots))
+    what = "approve the stills, then resume" if not found.report.errors else "import a zip that fixes them"
+    print(f"imported {found.zip_name} ({found.zip_sha256[:12]}); {what}")
+    return code
 
 
 def _costs(found: Costs, as_json: bool) -> int:
@@ -151,7 +172,7 @@ def _command(args: argparse.Namespace) -> int:
     if args.command in ("approve", "reject"):
         print(f"{_decide(args, project)}; continue with `resume`")
         return 0
-    if args.command in ("check-shots", "export", "costs", "lyrics-timing"):
+    if args.command in ("check-shots", "export", "costs", "lyrics-timing", "brief", "stills"):
         return _read(args, project)
     if args.command in redo_commands.COMMANDS:
         state = redo_commands.command(args, project, _models(args.fake_models))
@@ -166,6 +187,11 @@ def _read(args: argparse.Namespace, project: Project) -> int:
         return _lyrics_timing(project, args.line)
     if args.command == "check-shots":
         return _check_shots(project)
+    if args.command == "brief":  # the brief for an external planner (0036 §3)
+        print(stills_brief.brief(project))
+        return 0
+    if args.command == "stills":  # a zip of stills imported (0036 §5)
+        return _stills(project, args.zip)
     if args.command == "export":
         print("\n".join(map(str, export(project))))
         return 0
@@ -189,6 +215,30 @@ def _look_flags(new: argparse.ArgumentParser) -> None:
         "--pace", choices=PACES, help="calm: long shots; energetic: short ones (default: balanced)"
     )
     new.add_argument("--mood", help='the mood in free words, any language: "tragic", "tender, hopeful"')
+
+
+def _read_parsers(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:  # pyright: ignore[reportPrivateUsage]
+    """The commands that read the project and call no model: lyrics-timing, check-shots, brief, stills,
+    costs, export."""
+    timed = sub.add_parser("lyrics-timing", help="at review_lyrics: set lines' start and end by hand (0018)")
+    timed.add_argument("project", help="the project folder")
+    timed.add_argument("line", nargs="+", help="LINE=START-END in ms (L012=77300-81200), or LINE=- to undo")
+    check = sub.add_parser("check-shots", help="check the shot list: every error and warning (design §5.2)")
+    check.add_argument("project", help="the project folder")
+    brief = sub.add_parser(
+        "brief", help="the brief for an external planner, once the lyrics are approved (0036)"
+    )
+    brief.add_argument("project", help="the project folder")
+    stills = sub.add_parser("stills", help="import a zip of stills with their metadata.json (0036)")
+    stills.add_argument("project", help="the project folder")
+    stills.add_argument("zip", help="the zip: metadata.json and the stills beside it")
+    spent = sub.add_parser("costs", help="what the video cost: hosted calls and GPU time, by stage")
+    spent.add_argument("project", help="the project folder")
+    spent.add_argument("--json", action="store_true", help="print costs.json")
+    export_ = sub.add_parser(
+        "export", help="write the edit for DaVinci Resolve and Premiere (edit.xml, edit.edl)"
+    )
+    export_.add_argument("project", help="the project folder")
 
 
 def parser() -> argparse.ArgumentParser:
@@ -215,6 +265,11 @@ def parser() -> argparse.ArgumentParser:
         help="a pose picture a character's variant takes: NAME=FILE[:NOTE]",
     )
     new.add_argument("--settings", help="a JSON file of settings (design §2.3); unknown keys are refused")
+    new.add_argument(
+        "--stills",
+        choices=("planned", "provided"),
+        help="provided: a brief after the lyrics, a zip of stills in, the video from there (0036)",
+    )
     _look_flags(new)
     new.add_argument(
         "--auto-approve",
@@ -251,18 +306,7 @@ def parser() -> argparse.ArgumentParser:
     reject.add_argument("project", help="the project folder")
     reject.add_argument("--gate", help="the gate's name (default: the one waiting)")
     reject.add_argument("--note", required=True, help="what should change; the planner reads it")
-    timed = sub.add_parser("lyrics-timing", help="at review_lyrics: set lines' start and end by hand (0018)")
-    timed.add_argument("project", help="the project folder")
-    timed.add_argument("line", nargs="+", help="LINE=START-END in ms (L012=77300-81200), or LINE=- to undo")
-    check = sub.add_parser("check-shots", help="check the shot list: every error and warning (design §5.2)")
-    check.add_argument("project", help="the project folder")
-    spent = sub.add_parser("costs", help="what the video cost: hosted calls and GPU time, by stage")
-    spent.add_argument("project", help="the project folder")
-    spent.add_argument("--json", action="store_true", help="print costs.json")
-    export_ = sub.add_parser(
-        "export", help="write the edit for DaVinci Resolve and Premiere (edit.xml, edit.edl)"
-    )
-    export_.add_argument("project", help="the project folder")
+    _read_parsers(sub)
     redo_commands.parsers(sub.add_parser, FAKE_HELP)
     frame_commands.parsers(sub.add_parser, FAKE_HELP)
     return top

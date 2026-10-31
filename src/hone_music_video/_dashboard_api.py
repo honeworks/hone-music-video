@@ -11,7 +11,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from hone_music_video import frame_stages, runs, runs_pause, runs_redo
+from hone_music_video import frame_stages, runs, runs_pause, runs_redo, runs_stills
 from hone_music_video._dashboard_calls import calls, one_call
 from hone_music_video._dashboard_records import lyrics_records, records
 from hone_music_video._dashboard_versions import shot_versions
@@ -120,6 +120,19 @@ def remake(project: Project, runner: Runner, action: str, data: dict[str, Any]) 
     return {action: project.id}
 
 
+def stills_uploaded(project: Project, runner: Runner, zip_path: Path, name: str) -> dict[str, Any]:
+    """A zip of stills uploaded (0036 §5): imported and checked; an unattended project then resumes, so
+    the gate passes when the import has no errors. The import's record, and whether the run resumes."""
+    not_queued(project, runner)
+    if runner.current == project.id:
+        raise RunStateError(f"{project.id} is running; upload the stills once it stops")
+    found = runs_stills.import_stills(project, zip_path, name=name)
+    resumes = project.record().approve == "auto" and not found.report.errors and runs.status(project).waiting
+    if resumes:
+        runner.submit(project.id, "resume")
+    return found.model_dump(mode="json") | {"resumes": bool(resumes)}
+
+
 def not_queued(project: Project, runner: Runner) -> None:
     if project.id in runner.queued:
         raise RunStateError(f"{project.id} is waiting for its turn to run; try again once it has run")
@@ -219,6 +232,7 @@ def card(project: Project, runner: Runner, record: ProjectFile | None = None) ->
         "waiting": state.waiting,
         "approve": record.approve,  # 0004
         "prepare": record.prepare,  # 0028
+        "stills": record.settings.stills,  # planned, or provided (0036)
         "prepared": record.prepare and runs.prepared(project, state),
         "duration_ms": runs.duration_ms(project),
         "thumbnail": _thumbnail(project),

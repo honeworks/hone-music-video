@@ -10,7 +10,7 @@ from typing import Any
 import hone_flow as fk
 from pydantic import BaseModel
 
-from hone_music_video import frame_stages, owner_timing, runs
+from hone_music_video import frame_stages, owner_timing, provided, runs
 from hone_music_video._shot_jobs import CHOSEN
 from hone_music_video.owner_timing import Reviewed
 from hone_music_video.project import Project
@@ -25,6 +25,8 @@ PLANS = (
     "check_plan",
     "scenes",
     "review_scenes",
+    "brief",  # a provided project (0036)
+    "review_stills",
     "assemble",
 )
 
@@ -103,7 +105,10 @@ def _plans(project: Project) -> dict[str, Any]:
 
 
 def shot_list(project: Project) -> Shots | None:
-    """The shot list of the frame plan, each still prompt its scene's prompt in use when it has one."""
+    """The shot list of the frame plan, each still prompt its scene's prompt in use when it has one; the
+    imported stills' shots in a provided project (0036)."""
+    if project.settings.stills == "provided":
+        return provided.shots_of(project)
     if not frame_stages.has_plan(project):
         return None
     shots = frame_stages.read_shots(project)
@@ -149,9 +154,15 @@ def records(project: Project) -> dict[str, Any]:
         if frame_stages.has_plan(project)
         else None
     )
+    imported = provided.imported(project) if record.settings.stills == "provided" else None
+    brief = project.current / "brief" / "brief.md"
     return {
         "song": url(project, project.path(record.inputs.song)),
         "story": record.inputs.story,
+        "stills": record.settings.stills,  # planned, or provided (0036)
+        "brief": f"/api/projects/{project.id}/brief" if brief.is_file() else None,  # the zip to download
+        "provided": _dump(imported),  # the last import: its shots, stills and findings (0036 §5)
+        "stills_check": _dump(imported.report) if imported else None,
         **_lyrics(project, plans),
         "given": given,
         "plan": _dump(plans["plan"]),

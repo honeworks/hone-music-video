@@ -25,6 +25,7 @@ export const REJECTS = {
 };
 const NO_NOTE = {
   review_scenes: "This gate takes no note: change a scene in the Scenes view (edit it, mark it to run, pick or use another version); approve takes every scene as it is.",
+  review_stills: "This gate takes no note: a new zip is how the answer changes. Approve takes the stills as imported.",
 };
 
 // ---------------------------------------------------------------------------- the note, kept per gate

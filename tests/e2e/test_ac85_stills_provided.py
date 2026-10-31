@@ -59,7 +59,10 @@ def tiled(timeline: hmv.Timeline, n: int = 3) -> list[dict[str, Any]]:
             *(t for ln in timeline.lines for w in ln.words for t in (w.start_ms, w.end_ms)),
         }
     )
-    cuts = sorted({0, *(ln.start_ms for ln in timeline.lines[: n - 1]), timeline.duration_ms})
+    starts = [
+        ln.start_ms for ln in timeline.lines[: n - 1] if 2000 <= ln.start_ms <= timeline.duration_ms - 2000
+    ]
+    cuts = sorted({0, *starts, timeline.duration_ms})
     while True:
         long = next(((a, b) for a, b in itertools.pairwise(cuts) if b - a > 8000), None)
         if long is None:
