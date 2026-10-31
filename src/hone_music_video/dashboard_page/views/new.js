@@ -105,9 +105,10 @@ export function readSettings(form) {
 
 // "Stills provided" (0036): the brief after the lyrics, a zip of stills in, the video from there. With it
 // on, the scenes' image models and "Prepare only" have no part.
-function stillsChoice(form) {
+function stillsChoice() {
   const box = h("input", { type: "checkbox", id: "stills-provided" });
   box.addEventListener("change", () => {
+    const form = box.closest("form"); // the form exists once the page is built
     form.querySelector("#model-frame").hidden = box.checked;
     form.querySelector("#prepare-choice").hidden = box.checked;
     if (box.checked) form.querySelector("#prepare").checked = false;
@@ -172,7 +173,7 @@ export async function newVideoView(main) {
       field("Story notes", h("textarea", { id: "story", rows: 5, dir: "auto" }), "Optional. What happens: setting, era, the characters' names and relationships."),
       field("Feeling", h("textarea", { id: "feeling", rows: 3, dir: "auto" }), "Optional. What the viewer should feel, and how it changes through the song (\u201cwarm nostalgia that turns to dread; cold resolve at the end\u201d)."),
       sheets.node, poses.node),
-    h("div", { class: "stack" }, settingsPanel(defaults, ratios, paces, menu), stillsChoice(form), autoChoice(), prepareChoice(),
+    h("div", { class: "stack" }, settingsPanel(defaults, ratios, paces, menu), stillsChoice(), autoChoice(), prepareChoice(),
       h("pre", { class: "panel warnings licences", id: "licences", hidden: true }), start));
   watchLicences(form);
   watchSent(form);
