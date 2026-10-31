@@ -2,7 +2,8 @@
 
 ## Status
 
-`proposed` (2026-10-31, asked for by the owner after reviewing *Rostam's Death (Sol)*'s scenes).
+`accepted (approved by the maintainer 2026-10-31)`; proposed the same day, asked for by the owner after
+reviewing *Rostam's Death (Sol)*'s scenes.
 
 ## Context
 
