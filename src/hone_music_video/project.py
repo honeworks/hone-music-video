@@ -206,6 +206,10 @@ def create_project(
     )
     if approve not in APPROVE_MODES:
         problems.append(f"approve: {approve!r} is not ask or auto")
+    if prepare and settings.stills == "provided":  # every hosted call is before the brief anyway (0036)
+        problems.append(
+            "prepare: a project with stills provided has nothing to prepare; it waits for the zip"
+        )
     if problems:
         raise InvalidInput("the project cannot be made: " + "; ".join(problems), problems)
     projects = Path(projects_dir)

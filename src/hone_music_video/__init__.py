@@ -18,6 +18,13 @@ hmv.remake(project, FakeModels())             # after a scene changed: only its 
 hmv.assemble(project, FakeModels())           # cut the video again from the finished clips (D-036)
 hmv.export(project)                           # edit.xml and edit.edl for an editor (design §12.1)
 hmv.costs(project)                            # what it cost: hosted calls, GPU time (design §13.5)
+
+# Stills provided (0036): the brief after the lyrics, a zip of stills in, the video from there.
+project = hmv.create_project("projects", "My song", "song.wav", settings={"stills": "provided"})
+hmv.start(project, FakeModels()); hmv.approve(project); hmv.resume(project, FakeModels())  # review_stills
+hmv.brief(project)                            # current/brief/: the transcript, the rules, the format
+hmv.import_stills(project, "stills.zip")      # checked, the stills kept as start frames
+hmv.approve(project); hmv.resume(project, FakeModels())  # clips, finished clips, the video
 """
 
 from hone_music_video import frame
@@ -70,19 +77,24 @@ from hone_music_video.records import (
     Words,
 )
 from hone_music_video.records_frame import Planned, Scenes, SceneShot, SceneShots
+from hone_music_video.records_stills import Brief, Metadata, Provided, ProvidedShot
 from hone_music_video.runs import RunState, Stage, approve, lyrics_timing, reject, resume, start, status
 from hone_music_video.runs_redo import assemble, redo_clips, remake, set_motion
+from hone_music_video.runs_stills import import_stills
 from hone_music_video.settings import ModelRoles, Settings, parse_settings
 from hone_music_video.shots_check import check_shots
+from hone_music_video.stills_brief import brief
 from hone_music_video.video_costs import Costs, costs
-from hone_music_video.workflow import GATES, STAGES
+from hone_music_video.workflow import GATES, PROVIDED_STAGES, STAGES
 
 __all__ = [
     "GATES",
+    "PROVIDED_STAGES",
     "STAGES",
     "AlignedWord",
     "Alignment",
     "Assembly",
+    "Brief",
     "Costs",
     "Dashboard",
     "Disagreement",
@@ -95,6 +107,7 @@ __all__ = [
     "ListenAgain",
     "Made",
     "Material",
+    "Metadata",
     "ModelFailure",
     "ModelRoles",
     "Models",
@@ -106,6 +119,8 @@ __all__ = [
     "Project",
     "ProjectFile",
     "ProjectUnreadable",
+    "Provided",
+    "ProvidedShot",
     "Report",
     "Retry",
     "Reviewed",
@@ -130,12 +145,14 @@ __all__ = [
     "__version__",
     "approve",
     "assemble",
+    "brief",
     "check_lyrics",
     "check_shots",
     "costs",
     "create_project",
     "export",
     "frame",
+    "import_stills",
     "list_projects",
     "lyrics_timing",
     "open_project",

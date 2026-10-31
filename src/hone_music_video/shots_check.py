@@ -288,15 +288,17 @@ def check_shots(
     character missing for a third of the song, a recognisable face without a cast, a word of speech in a
     prompt, a word of the mouth in a motion prompt (D-088), a shot outside the pace's length (D-084), a
     beat that asks what the still models can't draw (0029). `provided` (0036): shots whose stills came
-    from outside have no cast, no framing of their own and no still prompt: only the timing, line, length,
-    id and motion-prompt rules apply."""
+    from outside have no cast, no framing of their own and no still prompt: only the timing, length, id
+    and motion-prompt rules apply, and the line rules when the shots name lines."""
     plan, duration = shots.shots, timeline.duration_ms
     errors = _tiling(plan, duration) + _ids(plan)
     for shot in plan:
         errors += _length(shot, settings) + _listed(shot, timeline)
         errors += ([] if provided else _cast(shot, cast)) + _faces_and_prompts(shot, provided)
         errors += _in_word(shot, timeline) if 0 < shot.start_ms < duration else []
-    errors += _unlisted(plan, timeline) + _long_words(plan, timeline, settings)
+    if not provided or any(s.lines for s in plan):  # a provided shot's lines are optional (0036)
+        errors += _unlisted(plan, timeline)
+    errors += _long_words(plan, timeline, settings)
     warnings = _far_cuts(plan, timeline)
     warnings += [p for shot in plan for p in _speech(shot)]
     warnings += pace_warnings(plan, settings)

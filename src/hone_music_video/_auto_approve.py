@@ -8,13 +8,14 @@ from typing import Any
 
 import hone_flow as fk
 
-from hone_music_video import frame_stages
+from hone_music_video import frame_stages, provided
 from hone_music_video.errors import RunStateError
 from hone_music_video.events import EventLog
 from hone_music_video.frame.runner import ACTIVE
 from hone_music_video.project import Project
 from hone_music_video.records import Report
 from hone_music_video.records_frame import Scenes
+from hone_music_video.records_stills import Provided
 from hone_music_video.workflow import ITEM
 
 AUTO = "auto"  # the actor of a gate approved unattended
@@ -73,14 +74,24 @@ def approved_unattended(reviews: Sequence[Mapping[str, Any]]) -> bool:
     return last.get("actor") == AUTO and last.get("decision") in ("approved", "edited")
 
 
+def stills_ready(project: Project) -> Provided:
+    """The stills as imported, for `review_stills` (0036 §5): refused while none are imported, and while
+    the import has errors (an unattended run never accepts errors, D-076)."""
+    found = provided.ready(project)
+    if found.report.errors:
+        n = len(found.report.errors)
+        raise RunStateError(f"the stills have {n} errors; auto-approval never accepts errors")
+    return found
+
+
 def approve_unattended(project: Project, run: fk.Run, gate: str, decide: Decide) -> bool:
     """Approve the gate unattended, or stop: its check reports errors, or someone decided it first."""
     log = EventLog(project.events_file)
     reason = stop_reason(run, gate)
-    scenes: Scenes | None = None
-    if reason is None and gate == "review_scenes":
+    edited: Scenes | Provided | None = None
+    if reason is None and gate in ("review_scenes", "review_stills"):
         try:
-            scenes = scenes_ready(project)
+            edited = scenes_ready(project) if gate == "review_scenes" else stills_ready(project)
         except RunStateError as why:
             reason = str(why)
     if reason is not None:
@@ -89,8 +100,8 @@ def approve_unattended(project: Project, run: fk.Run, gate: str, decide: Decide)
         return False
     note = "approved unattended: the project runs without stopping for approval"
     try:
-        if scenes is not None:  # the scenes as they are now (0027 §5)
-            decide(lambda: run.edit(gate, ITEM, value=scenes, actor=AUTO, automated=True))
+        if edited is not None:  # the scenes as they are now (0027 §5), or the stills imported (0036 §5)
+            decide(lambda: run.edit(gate, ITEM, value=edited, actor=AUTO, automated=True))
         else:
             decide(lambda: run.approve(gate, ITEM, note=note, actor=AUTO, automated=True))
     except fk.ReviewError:  # the owner (or another process) decided it first: theirs stands

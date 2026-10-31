@@ -245,8 +245,10 @@ def test_acceptable_errors_are_told_apart(project: hmv.Project, tmp_path: Path) 
 
 def test_a_later_zip_keeps_the_versions_and_the_clip_seeds(project: hmv.Project, tmp_path: Path) -> None:
     first = provided.import_zip(project, make_zip(tmp_path / "a.zip"))
-    provided.write_shots(project, provided.redo_seeds(provided.shots_of(project), ["S002"]))
-    assert provided.shots_of(project).shots[1].clip_seed == 1
+    held = provided.shots_of(project)
+    assert held is not None
+    provided.write_shots(project, provided.redo_seeds(held, ["S002"]))
+    assert (provided.shots_of(project) or held).shots[1].clip_seed == 1
     files = {"S001.png": picture(), "S002.png": picture((1920, 1080), (10, 10, 200))}
     second = provided.import_zip(project, make_zip(tmp_path / "b.zip", files=files))
     before = {f.shot: f.key for f in first.stills.shots}
