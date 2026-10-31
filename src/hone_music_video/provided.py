@@ -233,15 +233,19 @@ class _Zip:
     sha256: str
 
 
-def _keep_zip(project: Project, zip_path: Path, digest: str) -> _Zip:
+def _keep_zip(project: Project, zip_path: Path) -> _Zip:
     """The zip kept once as `current/uploads/<sha12>.zip` (the originals, as received)."""
+    data = zip_path.read_bytes()
+    digest = hashlib.sha256(data).hexdigest()
     kept = project.current / UPLOADS / f"{digest[:12]}.zip"
     if not kept.is_file():
-        write_bytes(kept, zip_path.read_bytes())
+        write_bytes(kept, data)
     return _Zip(zip_path, project.relative(kept), digest)
 
 
-def _keep_still(project: Project, shot: ProvidedShot, data: bytes, made: dict[str, Any]) -> ShotFile:
+def _keep_still(
+    project: Project, settings: Settings, shot: ProvidedShot, data: bytes, made: dict[str, Any]
+) -> ShotFile:
     """The cropped still as the shot's start frame: a version keyed by its bytes with its `Made` record,
     and `still.png` (what the clips read); a version that exists is not written again (D-009)."""
     key = hashlib.sha256(data).hexdigest()
@@ -251,7 +255,7 @@ def _keep_still(project: Project, shot: ProvidedShot, data: bytes, made: dict[st
         write_bytes(out, data)
         record = Made(
             stage="stills", subject=shot.id, file=project.relative(out), key=key, model=MODEL,
-            prompt=shot.beat, seed=0, inputs=made, settings=project.settings.model_dump(mode="json"),
+            prompt=shot.beat, seed=0, inputs=made, settings=settings.model_dump(mode="json"),
             made_at=now(),
         )  # fmt: skip
         write_json(out.with_suffix(".json"), record)
@@ -279,7 +283,7 @@ def _keep_stills(project: Project, one: _Zip, metadata: Metadata, files: Files) 
                 }
                 cache[shot.still] = (_png(fitted), about)
             data, about = cache[shot.still]
-            rows.append(_keep_still(project, shot, data, about))
+            rows.append(_keep_still(project, settings, shot, data, about))
     return ShotFiles(shots=rows)
 
 
@@ -338,7 +342,7 @@ def import_zip(project: Project, zip_path: Path, *, name: str | None = None) -> 
         if n not in named
     ]
     report = report.model_copy(update={"warnings": report.warnings + unused})
-    one = _keep_zip(project, zip_path, hashlib.sha256(zip_path.read_bytes()).hexdigest())
+    one = _keep_zip(project, zip_path)
     stills = _keep_stills(project, one, metadata, files)
     found = Provided(
         imported_at=now(), zip_sha256=one.sha256, zip_name=name or zip_path.name, shots=shots, stills=stills,
