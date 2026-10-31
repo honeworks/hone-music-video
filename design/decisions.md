@@ -2761,3 +2761,26 @@ reads: the records ignore fields they do not know. Guarantee 76 is removed.
 
 On the pilot's 20 cases, the same prompts with `<image1>` for "image 1" passed 78% of the checks, as
 "image 1" did, with as many pictures fully right. The prompts keep "image 1".
+
+## D-184: how 0036 is built  (2026-10-31, 0036)
+
+**Status:** accepted (implementation detail of 0036, approved with it).
+
+- **The kind of project is a setting** (`stills`), not a field of `project.json` beside `approve`: it is
+  recorded as the run's parameter like every setting, so a stage reads it from its job; it is fixed at
+  creation and never given to a planner.
+- **The gate's output type is the import.** `review_stills` is declared to return a `Provided`; when the
+  run reaches it the gate's own value is an empty record, and the approval (the owner's, or the
+  unattended pass) replaces it with the import through hone-flow's `edit`, as `review_scenes` does with
+  the scenes. The clips stage reads `current/provided.json`, not the gate's value, so a later zip and
+  `remake` work as a changed scene does.
+- **A face shot too long for the larger size is a warning** (`faces-long`), not the error 0036 §5
+  proposed: the clip is made at the plain size and the video is whole (D-082).
+- **The lines are optional in the metadata**, so a zip whose shots name no lines is not sent back for
+  every line unlisted; the line rules apply when any shot names lines.
+- **The zip is kept, not each still's original:** `current/uploads/<sha12>.zip` is the original as
+  received; each still's name and sha256 inside it are in its `Made` record.
+- **The approved timeline is `current/timeline.json`** in both kinds of project (the `brief` stage writes
+  it as the `plan` stage does), so the import needs no run folder.
+- **The upload is the request's body** (`application/zip`), written to the project's `current/uploads/`
+  in chunks as it arrives, never base64 in JSON and never in memory whole; at most 2 GB.

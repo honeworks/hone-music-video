@@ -8,6 +8,17 @@ design changed is in [`design/changes/`](design/changes/).
 
 ### Added
 
+- **Stills provided: a brief out, a zip of stills in, the video from there**
+  ([0036](design/changes/0036-stills-provided.md)). A project made with `stills: "provided"` (the
+  **Stills provided** switch on the New video form, `new --stills provided`) times the lyrics as always,
+  then writes a brief for the planner you use (the transcript with every word's times, the rules of the
+  shots, the limits of the video model, what the stills must be, the format of the zip with an example)
+  and waits. You upload one zip, `metadata.json` (each shot's times, still and motion prompt) and the
+  stills; it is checked against the timed lyrics, each still is centre-cropped and kept as the shot's
+  start frame, and the clips, the finish and the video follow. Another zip later and **Remake changed
+  clips** make again only what changed. New commands `brief` and `stills`; a **Stills** view instead of
+  Plan and Scenes; the run has 8 stages and 2 gates ([docs/stills.md](docs/stills.md)).
+
 - **Experimental: scene references made for an edit
   model** ([0034](design/changes/0034-scene-references-for-an-edit-model.md)). Qwen-Image 2.1 edits its
   first picture and takes the others as content, so every scene now gives the place first, then the

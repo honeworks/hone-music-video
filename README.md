@@ -79,6 +79,12 @@ shot's clip and the cut are made again.
 the plan) run and it waits. Then **Run all prepared** on the Videos page makes every prepared video one
 after another, offline, without stopping; a stopped dashboard picks its queue up when started again.
 
+**Stills provided.** Tick "Stills provided" (or `new --stills provided`) to plan the shots and make the
+pictures with a planner and an image model of your own: after the lyrics are timed and approved the run
+writes a brief (the transcript with every word's times, the rules, the limits of the video model, the
+format of the zip) and waits; you upload one zip of stills with their metadata, and the clips and the
+video follow ([docs/stills.md](docs/stills.md)).
+
 ## Install
 
 Python 3.11 or newer and **ffmpeg** (with ffprobe) on the path. Not on PyPI yet; from a clone:

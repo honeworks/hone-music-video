@@ -30,6 +30,7 @@ behaviour: `pace` balanced, no mood, no start frame or sheet take drawn again.
 | `take_clips` | `"picked"` | which takes of a scene get clips: `"picked"`, only the one in use (another take gets its clip when you pick it and remake); `"all"`, every take overnight, so a later pick only cuts the video again (0031) |
 | `still_retries` | `2` | `0` to `5`: a start frame whose draft has a major flag is drawn again from the check's corrected prompt, at most this many rounds, before its polish and clip ([render.md](render.md)); needs `quality_check` |
 | `sheet_retries` | `2` | `0` to `5`: a sheet take the judge gives a major flag (the wrong number of figures, a trait missing or changing between views) is drawn again from its corrected prompt, at most this many rounds ([cast.md](cast.md)); needs `quality_check` |
+| `stills` | `"planned"` | `"provided"`: the stills come from outside; the run writes a brief after the lyrics and waits for one zip of stills with their metadata ([stills.md](stills.md)); fixed when the project is made |
 | `models` | below | the hone-models registry id per role |
 
 | Role (`models.<role>`) | Default | Used for |

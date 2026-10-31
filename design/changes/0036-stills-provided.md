@@ -2,7 +2,8 @@
 
 ## Status
 
-`accepted (approved by the maintainer 2026-10-31)`; proposed the same day, asked for by the owner after
+`accepted (approved by the maintainer 2026-10-31)`, built the same day on `design/0036-stills-provided`
+(D-184 says how); proposed the same day, asked for by the owner after
 reviewing *Rostam's Death (Sol)*'s scenes.
 
 ## Context
