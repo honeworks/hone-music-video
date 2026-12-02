@@ -48,10 +48,6 @@ dev = [
 ]
 
 [tool.uv.sources]
-# Development and CI only (the published metadata keeps `hone-flow>=0.1` ...): take the siblings from
-# GitHub until they are on PyPI (design/decisions.md D-001).
-hone-flow = { git = "https://github.com/honeworks/hone-flow", branch = "main" }
-hone-models = { git = "https://github.com/honeworks/hone-models", branch = "main" }
 # the `separate` extra runs on the CPU (D-041): development and CI take torch's CPU build, not CUDA's
 torch = { index = "pytorch-cpu" }
 torchaudio = { index = "pytorch-cpu" }

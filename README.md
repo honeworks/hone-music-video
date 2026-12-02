@@ -81,12 +81,11 @@ after another, offline, without stopping; a stopped dashboard picks its queue up
 
 ## Install
 
-Python 3.11 or newer and **ffmpeg** (with ffprobe) on the path. Not on PyPI yet; from a clone:
+Python 3.11 or newer and **ffmpeg** (with ffprobe) on the path.
 
 ```text
-gh repo clone honeworks/hone-music-video && cd hone-music-video
-uv sync                                    # hone-flow and hone-models come from GitHub
-uv run hone-music-video --help
+pip install hone-music-video               # or: uv tool install hone-music-video
+hone-music-video --help
 ```
 
 For real runs:
