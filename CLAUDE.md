@@ -35,6 +35,6 @@ merged        -> finish-task
   `.github/workflows/release.yml` and PyPI's trusted publishing, never from a laptop. To be asked
   before commands run, override `permissions` in `.claude/settings.local.json`.
 - "The user" in the skills is the person in the session; "the maintainer" is whoever maintains
-  honeworks/hone-music-videos. Only the maintainer accepts change records, merges and releases.
+  honeworks/hone-music-video. Only the maintainer accepts change records, merges and releases.
 - Settings for your machine (model names, `HONE_TEST_*`, extra permissions)
   go in `.claude/settings.local.json`, which is not committed.
