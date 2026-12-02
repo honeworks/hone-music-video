@@ -84,7 +84,7 @@ after another, offline, without stopping; a stopped dashboard picks its queue up
 Python 3.11 or newer and **ffmpeg** (with ffprobe) on the path. Not on PyPI yet; from a clone:
 
 ```text
-gh repo clone honeworks/hone-music-videos && cd hone-music-videos
+gh repo clone honeworks/hone-music-video && cd hone-music-videos
 uv sync                                    # hone-flow and hone-models come from GitHub
 uv run hone-music-video --help
 ```

@@ -62,10 +62,10 @@ url = "https://download.pytorch.org/whl/cpu"
 explicit = true
 
 [project.urls]
-Homepage = "https://github.com/honeworks/hone-music-videos"
-Repository = "https://github.com/honeworks/hone-music-videos"
-Issues = "https://github.com/honeworks/hone-music-videos/issues"
-Changelog = "https://github.com/honeworks/hone-music-videos/blob/main/CHANGELOG.md"
+Homepage = "https://github.com/honeworks/hone-music-video"
+Repository = "https://github.com/honeworks/hone-music-video"
+Issues = "https://github.com/honeworks/hone-music-video/issues"
+Changelog = "https://github.com/honeworks/hone-music-video/blob/main/CHANGELOG.md"
 
 [build-system]
 requires = ["hatchling>=1.25"]
