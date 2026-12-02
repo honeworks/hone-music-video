@@ -6,6 +6,8 @@ design changed is in [`design/changes/`](design/changes/).
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-02
+
 ### Added
 
 - **Experimental: scene references made for an edit
@@ -422,3 +424,6 @@ design changed is in [`design/changes/`](design/changes/).
   runs again, and the video is only ever replaced whole (D-035).
 - A model call inside a stage's session now uses that session, so the model loads once per stage
   (D-005, D-022).
+
+[Unreleased]: https://github.com/honeworks/hone-music-video/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/honeworks/hone-music-video/releases/tag/v0.1.0
