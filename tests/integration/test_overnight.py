@@ -111,7 +111,13 @@ def test_the_queue_a_stopped_dashboard_left_is_picked_up(tmp_path: Path) -> None
     dashboard = hmv.Dashboard(tmp_path / "projects", FakeModels(), port=0).start()
     try:
         wait_for(dashboard.url.rstrip("/"), project.id, "review_lyrics")  # started: the queue was kept
+        # The project reaches its gate a moment before the runner saves the queue without it, so
+        # wait for that save rather than reading the file once (it failed in CI that way).
+        deadline = time.monotonic() + 10
         kept = json.loads((tmp_path / "projects" / QUEUE_FILE).read_text())
+        while kept != {"jobs": []} and time.monotonic() < deadline:
+            time.sleep(0.05)
+            kept = json.loads((tmp_path / "projects" / QUEUE_FILE).read_text())
         assert kept == {"jobs": []}  # nothing waits now
     finally:
         dashboard.close()
