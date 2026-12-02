@@ -57,7 +57,7 @@ def test_each_version_names_what_it_was_made_from_and_whether_it_is_used(base: s
     assert times == sorted(times, reverse=True)  # newest first
 
     assert call(base, f"/api/projects/{project_id}/redo-clip", {"shots": ["S001"]})[0] == 200
-    deadline = time.monotonic() + 60  # a remake under coverage on a busy CI runner can take over 20 s
+    deadline = time.monotonic() + 20
 
     def remade() -> bool:  # the new clip is listed, in use, and the remake's run has ended
         clips = by_kind(versions(base, project_id, "S001")[1])["raw_clip"]
