@@ -5,18 +5,21 @@ clips once a clean zip is in, and a project that plans its own stills refuses an
 
 from __future__ import annotations
 
+import http.client
 import io
 import json
+import threading
 import urllib.error
 import urllib.request
 import zipfile
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import pytest
 
 import hone_music_video as hmv
-from hone_music_video.testing import make_song
+from hone_music_video.testing import FakeModels, make_song
 from tests.e2e.test_ac85_stills_provided import make_zip, tiled
 from tests.integration.test_dashboard import base, call, upload, wait_for
 
@@ -138,3 +141,36 @@ def test_a_planned_project_refuses_a_zip_and_prepare_is_refused_with_provided(
     body = {"name": "Both", "song": upload(song), "settings": {"stills": "provided"}, "prepare": True}
     status, error, _ = call(base, "/api/projects", body)
     assert status == 400 and "nothing to prepare" in error["error"]
+
+
+def test_a_zip_is_refused_while_the_run_is_running(tmp_path: Path) -> None:
+    """AC-88 through the dashboard: an upload is refused while the project's run holds the runner."""
+    gate = threading.Event()
+    models = FakeModels(on_call=lambda _call: gate.wait(10))  # the run holds the runner
+    dashboard = hmv.Dashboard(tmp_path / "projects", models, port=0).start()
+    base = dashboard.url.rstrip("/")
+    try:
+        project_id = new_provided(base, tmp_path)
+        zip_path = tmp_path / "x.zip"
+        with zipfile.ZipFile(zip_path, "w") as zf:
+            zf.writestr("metadata.json", "{}")
+        status, error = post_zip(base, project_id, zip_path)
+        assert status == 409 and "is running" in error["error"]
+    finally:
+        gate.set()
+        dashboard.close()
+
+
+@pytest.mark.parametrize("length", ["abc", "-5", "0"])
+def test_an_upload_without_a_usable_length_is_refused(base: str, tmp_path: Path, length: str) -> None:
+    project_id = new_provided(base, tmp_path)
+    host, port = urlsplit(base).hostname, urlsplit(base).port
+    connection = http.client.HTTPConnection(host or "127.0.0.1", port, timeout=20)
+    try:
+        connection.putrequest("POST", f"/api/projects/{project_id}/stills")
+        connection.putheader("Content-Length", length)
+        connection.endheaders()
+        response = connection.getresponse()
+        assert response.status == 400 and "Content-Length" in json.loads(response.read())["error"]
+    finally:
+        connection.close()

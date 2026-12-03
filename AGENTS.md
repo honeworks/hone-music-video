@@ -50,7 +50,7 @@ scripts/gpu-lock.sh uv run pytest -m gpu   # real-model tests, under the machine
 | `music.py`, `frame_review.py` | the song's shape measured per part with ffmpeg and numpy (0028 §1); the arc and camera checks and the review call that reads the shot list for the feeling (0028 §2) |
 | `frame_stages.py` | stage 5's install of the plan, stage 7 (`scenes`: the frame run driven, paused, stopped), the scenes in use as start frames, the dashboard's frame runners |
 | `_shot_jobs.py` | what stages 8 and 9 share: a shot's folder, its job, making them (D-005) |
-| `stills_brief.py`, `provided.py`, `runs_stills.py` | a provided project (0036, §10.1): the brief written after the lyrics; the zip read entry by entry, checked, each still cropped and kept as a start frame, the import recorded; the import as the CLI and the dashboard call it |
+| `stills_brief.py`, `provided_zip.py`, `provided.py`, `runs_stills.py` | a provided project (0036, §10.1): the brief written after the lyrics; the zip read entry by entry and checked (the second); each still cropped and kept as a start frame, the import recorded; the import as the CLI and the dashboard call it |
 | `_video.py` | ffmpeg for the assembly: a clip measured, cut to its frames, the cuts joined under the song (§12, D-035) |
 | `_jobs.py` | what the stages share: `Job`, and making a generated file as a kept version (D-009) |
 | `_blank.py` | a blank picture or clip refused before it is kept (0025 §4) |

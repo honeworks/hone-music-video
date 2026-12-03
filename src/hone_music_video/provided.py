@@ -13,37 +13,28 @@ import io
 import zipfile
 from collections.abc import Sequence
 from dataclasses import dataclass
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from typing import Any
 
-from PIL import Image, UnidentifiedImageError
-from pydantic import ValidationError
+from PIL import Image
 
 from hone_music_video._files import now, read_json, write_bytes, write_json
 from hone_music_video._jobs import copy_chosen
 from hone_music_video.errors import InvalidInput, RunStateError
 from hone_music_video.events import EventLog
 from hone_music_video.project import Project
+from hone_music_video.provided_zip import Files, decode, read_zip
 from hone_music_video.records import Made, Problem, Report, Shot, ShotFile, ShotFiles, Shots, Timeline
 from hone_music_video.records_stills import Metadata, Provided, ProvidedShot
-from hone_music_video.settings import Settings, problems_of
+from hone_music_video.settings import Settings
 from hone_music_video.shots_check import check_shots
 from hone_music_video.stages_make import FACE_MAX_FRAMES, WAN_FPS, clip_frames, output_size
 
-MAX_SHOTS = 255
-MAX_STILL_BYTES = 25 * 1024 * 1024
-MAX_METADATA_BYTES = 16 * 1024 * 1024
-MAX_ZIP_BYTES = 2 * 1024**3  # uncompressed, every entry together
-STILL_TYPES = (".png", ".jpg", ".jpeg", ".webp")
-METADATA = "metadata.json"
 RECORD = "provided.json"
 TIMELINE = "timeline.json"
 UPLOADS = "uploads"
 MODEL = "provided"  # the `Made` record's model of a provided still
-IGNORED = ("__MACOSX/",)  # what a zip made on a Mac carries beside the files
-IGNORED_NAMES = (".DS_Store", "Thumbs.db")
 Crop = tuple[int, int, int, int]
-Files = dict[str, zipfile.ZipInfo]
 
 
 # ------------------------------------------------------------------------------ the timeline and the record
@@ -110,92 +101,6 @@ def redo_seeds(shots: Shots, ids: Sequence[str]) -> Shots:
 def set_motion(shots: Shots, shot_id: str, text: str) -> Shots:
     rows = [s.model_copy(update={"motion_prompt": text}) if s.id == shot_id else s for s in shots.shots]
     return shots.model_copy(update={"shots": rows})
-
-
-# ------------------------------------------------------------------------------ the zip, read
-
-
-def _ignored(name: str) -> bool:
-    return name.startswith(IGNORED) or PurePosixPath(name).name in IGNORED_NAMES
-
-
-def _safe(name: str) -> PurePosixPath:
-    if name.startswith("/") or "\\" in name or "\0" in name or ".." in name.split("/"):
-        raise InvalidInput(
-            f"the zip has {name!r}: a path outside its folder; pack the stills beside {METADATA}"
-        )
-    return PurePosixPath(name)
-
-
-def _decode(data: bytes, name: str) -> Image.Image:
-    try:
-        image = Image.open(io.BytesIO(data))
-        image.load()
-    except (UnidentifiedImageError, OSError, ValueError, SyntaxError) as error:
-        why = f"{name} does not decode as a picture ({type(error).__name__}): give a PNG, JPEG or WebP"
-        raise InvalidInput(why) from None
-    return image
-
-
-def _metadata(zf: zipfile.ZipFile, info: zipfile.ZipInfo) -> Metadata:
-    if info.file_size > MAX_METADATA_BYTES:
-        raise InvalidInput(f"{METADATA} is {info.file_size} bytes: too large to be the shots")
-    try:
-        found = Metadata.model_validate_json(zf.read(info))
-    except ValidationError as error:
-        problems = problems_of(error)
-        raise InvalidInput(f"{METADATA} does not fit the format: " + "; ".join(problems), problems) from None
-    if len(found.shots) > MAX_SHOTS:
-        raise InvalidInput(
-            f"{METADATA} has more than {MAX_SHOTS} shots ({len(found.shots)}); a video has fewer"
-        )
-    return found
-
-
-def _stills_named(zf: zipfile.ZipFile, metadata: Metadata, files: Files) -> None:
-    """Every still a shot names is in the zip, a picture type, within the size limit and decodes."""
-    for name in dict.fromkeys(shot.still for shot in metadata.shots):
-        who = next(s.id for s in metadata.shots if s.still == name)
-        info = files.get(name)
-        if info is None:
-            raise InvalidInput(f"{who} names the still {name!r}, which the zip does not have")
-        if PurePosixPath(name).suffix.lower() not in STILL_TYPES:
-            raise InvalidInput(f"{name} is not PNG, JPEG or WebP ({', '.join(STILL_TYPES)})")
-        if info.file_size > MAX_STILL_BYTES:
-            raise InvalidInput(
-                f"{name} is {info.file_size} bytes, over {MAX_STILL_BYTES} bytes; make it smaller"
-            )
-        _decode(zf.read(info), name).close()
-
-
-def read_zip(path: Path) -> tuple[Metadata, Files]:
-    """The zip read entry by entry (never extracted whole): its one `metadata.json` (at the root or in one
-    top folder) read strictly, and the files beside it by name. Refused whole, with the reason, when an
-    entry's path leaves its folder, the metadata is missing, twice or does not fit, a named still is
-    missing, not a picture type, over the limits or does not decode (0036 §5)."""
-    try:
-        zf = zipfile.ZipFile(path)
-    except zipfile.BadZipFile:
-        raise InvalidInput(f"{path.name} is not a zip file") from None
-    with zf:
-        infos = [i for i in zf.infolist() if not i.is_dir() and not _ignored(i.filename)]
-        if sum(i.file_size for i in infos) > MAX_ZIP_BYTES:
-            raise InvalidInput(
-                f"the zip holds more than {MAX_ZIP_BYTES} bytes once unpacked; send smaller stills"
-            )
-        names = [_safe(i.filename) for i in infos]
-        metas = [(n, i) for n, i in zip(names, infos, strict=True) if n.name == METADATA]
-        if len(metas) != 1:
-            raise InvalidInput(f"the zip must hold one {METADATA} beside the stills; it holds {len(metas)}")
-        root, meta = metas[0][0].parent, metas[0][1]
-        metadata = _metadata(zf, meta)
-        files = {
-            str(n.relative_to(root)): i
-            for n, i in zip(names, infos, strict=True)
-            if i is not meta and n.is_relative_to(root)
-        }
-        _stills_named(zf, metadata, files)
-    return metadata, files
 
 
 # ------------------------------------------------------------------------------ the stills, kept
@@ -273,7 +178,7 @@ def _keep_stills(project: Project, one: _Zip, metadata: Metadata, files: Files) 
         for shot in metadata.shots:
             if shot.still not in cache:
                 raw = zf.read(files[shot.still])
-                with _decode(raw, shot.still) as image:
+                with decode(raw, shot.still) as image:
                     fitted, box = fit(image, settings.aspect_ratio, (ow, oh))
                 about = {
                     "zip": {"path": one.kept, "sha256": one.sha256},

@@ -48,6 +48,15 @@ CLOSE_WAIT_S = 60  # the runner's time to end after Stop, so each session stops 
 MAX_BODY = 256 * 1024 * 1024  # a song and its sheets, base64-encoded
 MAX_ZIP = 2 * 1024**3  # a zip of stills, sent as it is (0036 §5)
 ZIP_CHUNK = 1 << 20
+
+
+def zip_length(header: str | None) -> int:
+    """The upload's size from its Content-Length: a whole number above zero, or refused."""
+    if header is None or not (header.strip().isascii() and header.strip().isdigit()) or int(header) == 0:
+        raise InvalidInput("send the zip as the request's body, with its Content-Length")
+    return int(header)
+
+
 STATUS: dict[type[Exception], HTTPStatus] = {
     InvalidInput: HTTPStatus.BAD_REQUEST,
     NotFound: HTTPStatus.NOT_FOUND,
@@ -251,7 +260,12 @@ class Handler(BaseHTTPRequestHandler):
     def _stills(self, project_id: str, query: dict[str, str]) -> None:
         """A zip of stills with its metadata, the request's body as it is, written to the project's
         `current/uploads/` as it arrives, then imported (0036 §5)."""
-        length = int(self.headers.get("Content-Length") or 0)
+        try:
+            length = zip_length(self.headers.get("Content-Length"))
+        except InvalidInput as error:
+            self.close_connection = True  # the body, if any, is left unread
+            self._json(HTTPStatus.BAD_REQUEST, {"error": str(error)})
+            return
         if length > MAX_ZIP:
             self._json(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, {"error": "the zip is too large"})
             return

@@ -14,7 +14,7 @@ import pytest
 from PIL import Image
 
 import hone_music_video as hmv
-from hone_music_video import provided
+from hone_music_video import provided, provided_zip
 from hone_music_video.errors import InvalidInput, RunStateError
 from hone_music_video.records import Line, Section, Timeline, Word
 from hone_music_video.testing import make_song
@@ -149,11 +149,11 @@ def test_a_zip_without_metadata_or_over_the_limits_is_refused(
         zf.writestr("S001.png", picture())
     with pytest.raises(InvalidInput, match=r"metadata\.json"):
         provided.read_zip(path)
-    monkeypatch.setattr(provided, "MAX_SHOTS", 2)
+    monkeypatch.setattr(provided_zip, "MAX_SHOTS", 2)
     with pytest.raises(InvalidInput, match="more than 2 shots"):
         provided.read_zip(make_zip(tmp_path / "many.zip"))
-    monkeypatch.setattr(provided, "MAX_SHOTS", 255)
-    monkeypatch.setattr(provided, "MAX_STILL_BYTES", 100)
+    monkeypatch.setattr(provided_zip, "MAX_SHOTS", 255)
+    monkeypatch.setattr(provided_zip, "MAX_STILL_BYTES", 100)
     with pytest.raises(InvalidInput, match="over 100 bytes"):
         provided.read_zip(make_zip(tmp_path / "big.zip"))
 
@@ -265,3 +265,13 @@ def test_an_import_needs_the_approved_lyrics(tmp_path: Path) -> None:
         provided.import_zip(fresh, make_zip(tmp_path / "a.zip"))
     with pytest.raises(RunStateError, match="no stills imported"):
         provided.ready(fresh)
+
+
+def test_a_still_too_large_to_decode_safely_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A decompression bomb is refused with the reason, not a traceback."""
+    monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 10_000)  # S001 fits; S002 (1920x1080) is far over twice
+    why = r"S002\.png does not decode as a picture \(DecompressionBombError\)"
+    with pytest.raises(InvalidInput, match=why):
+        provided.read_zip(make_zip(tmp_path / "bomb.zip"))

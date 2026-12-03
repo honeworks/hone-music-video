@@ -17,7 +17,8 @@ from hone_music_video._files import write_bytes, write_json
 from hone_music_video.errors import InvalidInput
 from hone_music_video.pace import shot_range
 from hone_music_video.project import Project, ProjectFile
-from hone_music_video.provided import MAX_SHOTS, METADATA, STILL_TYPES, approved_timeline
+from hone_music_video.provided import approved_timeline
+from hone_music_video.provided_zip import MAX_SHOTS, METADATA, STILL_TYPES
 from hone_music_video.records import Timeline
 from hone_music_video.records_stills import Brief
 from hone_music_video.records_timeline import clock

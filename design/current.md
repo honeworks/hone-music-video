@@ -1206,7 +1206,7 @@ start frames, 54 and 58 where they are about polish, and 59); 60 to 66 are new (
     `test_ac85_stills_provided.py`).
 88. `review_stills` cannot be approved without an import or with an error that would break the video;
     unattended, an import without errors approves it and the run goes on to the clips; an import while
-    the run is running is refused (0036 §5; `test_ac85_stills_provided.py`).
+    the run is running is refused (0036 §5; `test_ac85_stills_provided.py`, `test_dashboard_stills.py`).
 89. The brief and the import are reachable from the CLI (`brief`, `stills`, `new --stills provided`) and
     the dashboard (the gate card's download and upload, the Stills view, the New video switch) (0036
     §7, §8; `tests/integration/test_dashboard_stills.py`, `tests/integration/test_cli.py`).

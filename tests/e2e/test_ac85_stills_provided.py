@@ -10,6 +10,7 @@ from __future__ import annotations
 import itertools
 import json
 import shutil
+import threading
 import zipfile
 from pathlib import Path
 from typing import Any
@@ -197,3 +198,24 @@ def test_ac88_unattended_a_clean_import_passes_the_gate(project: hmv.Project, tm
     state = hmv.resume(project, models)
     assert state.waiting is None
     assert any(s.name == "clips" and s.status != "not_started" for s in state.stages)
+
+
+def test_ac88_a_zip_is_refused_while_the_run_is_running(project: hmv.Project, tmp_path: Path) -> None:
+    """While another thread's run is inside a stage, an import is refused (a clip may read the stills)."""
+    inside, release = threading.Event(), threading.Event()
+
+    def hold(call: Call) -> None:
+        if call.kind == "transcribe":
+            inside.set()
+            release.wait(10)
+
+    worker = threading.Thread(target=hmv.start, args=(project, FakeModels(on_call=hold)))
+    worker.start()
+    try:
+        assert inside.wait(10)
+        with pytest.raises(hmv.RunStateError, match="is running; import the stills once it stops"):
+            hmv.import_stills(project, make_zip(tmp_path / "x.zip", [], {}))
+    finally:
+        release.set()
+        worker.join(10)
+    assert provided.imported(project) is None
