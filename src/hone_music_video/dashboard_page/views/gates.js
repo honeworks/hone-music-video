@@ -43,10 +43,26 @@ function scenesPreview(ctx) {
   h("p", { class: "muted small" }, "Approve makes the clips from these pictures; a scene changed later remakes only its clip.")];
 }
 
+// review_stills (0036): the brief to download, the zip to upload, then every shot's still as imported.
+function stillsPreview(ctx) {
+  const { provided, brief, stills_check: report } = ctx.records;
+  if (!provided) {
+    return [h("p", { class: "muted" }, "Download the brief, plan the shots and make the stills with the planner you use, then upload the zip (metadata.json and the stills) in the Stills view."),
+      brief ? h("a", { class: "button", href: brief, download: "" }, icon("download"), "Download the brief") : null];
+  }
+  const shots = provided.shots.shots;
+  return [h("div", { class: "mini-takes" }, h("div", { class: "take-row" }, shots.map((shot) => {
+    const src = ctx.records.shot_files[shot.id]?.stills;
+    return src ? zoomPicture(ctx, src, `${shot.id} · still`) : null;
+  }))),
+  h("p", { class: "muted small" }, `${shots.length} shots from ${provided.zip_name || "the zip"}. Checks: ${problems(report)}. Approve makes the clips from these stills; another zip later remakes only what changed.`)];
+}
+
 const GATES = {
   review_lyrics: ["lyrics", "Read the lines and their times; play any line against the song.", lyricsPreview],
   review_plan: ["plan", "Every shot on the song's timeline with its framing and cast; the project file the scenes are drawn from.", planPreview],
   review_scenes: ["scenes", "Every scene's picture, before their clips are made.", scenesPreview],
+  review_stills: ["stills", "The stills you provide, one per shot, before their clips are made.", stillsPreview],
 };
 
 // The events that decide a gate: after one, an earlier unattended stop there no longer stands (D-076).
@@ -75,7 +91,7 @@ function waitingCard(ctx, gate) {
       h("div", { class: "grow" }, h("div", { class: "eyebrow wait" }, "Your turn"), h("h2", {}, GATE_NAMES[gate]), h("p", { class: "muted small" }, text))),
     ctx.project.approve === "auto" ? autoNotice(ctx, gate) : null,
     h("div", { class: "gate-body" }, preview(ctx)),
-    gateControls(ctx, gate, { approvable: !blocked(ctx, gate) && !(gate === "review_scenes" && ctx.records.scenes_missing?.length), approve: gate === "review_lyrics" ? approveLyrics(ctx.id) : undefined, extra: h("a", { class: "button ghost", href: `#/p/${ctx.id}/${view}` }, `Open ${view}`, icon("arrow")) }));
+    gateControls(ctx, gate, { approvable: !blocked(ctx, gate) && !(gate === "review_scenes" && ctx.records.scenes_missing?.length) && !(gate === "review_stills" && !ctx.records.provided), approve: gate === "review_lyrics" ? approveLyrics(ctx.id) : undefined, extra: h("a", { class: "button ghost", href: `#/p/${ctx.id}/${view}` }, `Open ${view}`, icon("arrow")) }));
 }
 
 // Pause and Stop now while the run is busy (0022); shown only by a server that reports `pausing`.

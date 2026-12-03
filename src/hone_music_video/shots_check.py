@@ -133,7 +133,8 @@ def _cast(shot: Shot, cast: list[str]) -> list[Problem]:
             for c in shot.cast if c not in cast]  # fmt: skip
 
 
-def _faces_and_prompts(shot: Shot) -> list[Problem]:
+def _faces_and_prompts(shot: Shot, provided: bool = False) -> list[Problem]:
+    """A provided shot (0036) has no still prompt to check: its still is the owner's picture."""
     found: list[Problem] = []
     if shot.faces and shot.framing not in FACES:
         why = (
@@ -141,10 +142,9 @@ def _faces_and_prompts(shot: Shot) -> list[Problem]:
             "a recognisable face needs a medium shot, close-up or extreme close-up"
         )
         found.append(_p("faces", shot.id, why))
-    for kind, text, limit in (
-        ("still", shot.still_prompt, STILL_PROMPT_CHARS),
-        ("motion", shot.motion_prompt, MOTION_PROMPT_CHARS),
-    ):
+    prompts = [("still", shot.still_prompt, STILL_PROMPT_CHARS)] if not provided else []
+    prompts.append(("motion", shot.motion_prompt, MOTION_PROMPT_CHARS))
+    for kind, text, limit in prompts:
         if not text.strip():
             found.append(_p("empty-prompt", shot.id, f"the {kind} prompt is empty"))
         elif len(text) > limit:
@@ -277,7 +277,9 @@ def _missing(shots: list[Shot], character: str, duration: int) -> list[Problem]:
     return [_p("character-missing", where, gone)]
 
 
-def check_shots(shots: Shots, timeline: Timeline, cast: list[str], settings: Settings) -> Report:
+def check_shots(
+    shots: Shots, timeline: Timeline, cast: list[str], settings: Settings, *, provided: bool = False
+) -> Report:
     """The checks of design §5.2. Errors: the shots tile the song exactly, each within the shot limits, no
     cut inside a sung word, ids `S001`.. used once, lines and shots overlap both ways, the cast exists
     (`cast`: the characters' ids), faces only from a medium shot or closer, prompts written and within
@@ -285,18 +287,25 @@ def check_shots(shots: Shots, timeline: Timeline, cast: list[str], settings: Set
     approved (D-027). Warnings: cuts far from the song's edges, the same framing three times in a row, a
     character missing for a third of the song, a recognisable face without a cast, a word of speech in a
     prompt, a word of the mouth in a motion prompt (D-088), a shot outside the pace's length (D-084), a
-    beat that asks what the still models can't draw (0029)."""
+    beat that asks what the still models can't draw (0029). `provided` (0036): shots whose stills came
+    from outside have no cast, no framing of their own and no still prompt: only the timing, length, id
+    and motion-prompt rules apply, and the line rules when the shots name lines."""
     plan, duration = shots.shots, timeline.duration_ms
     errors = _tiling(plan, duration) + _ids(plan)
     for shot in plan:
         errors += _length(shot, settings) + _listed(shot, timeline)
-        errors += _cast(shot, cast) + _faces_and_prompts(shot)
+        errors += ([] if provided else _cast(shot, cast)) + _faces_and_prompts(shot, provided)
         errors += _in_word(shot, timeline) if 0 < shot.start_ms < duration else []
-    errors += _unlisted(plan, timeline) + _long_words(plan, timeline, settings)
-    warnings = _far_cuts(plan, timeline) + _same_framing(plan) + _faceless(plan)
+    if not provided or any(s.lines for s in plan):  # a provided shot's lines are optional (0036)
+        errors += _unlisted(plan, timeline)
+    errors += _long_words(plan, timeline, settings)
+    warnings = _far_cuts(plan, timeline)
     warnings += [p for shot in plan for p in _speech(shot)]
-    warnings += [p for shot in plan for p in model_limits(shot.id, shot.beat, shot.framing)]
     warnings += pace_warnings(plan, settings)
+    if provided:
+        return Report(errors=errors, warnings=warnings)
+    warnings += _same_framing(plan) + _faceless(plan)
+    warnings += [p for shot in plan for p in model_limits(shot.id, shot.beat, shot.framing)]
     for character in cast:
         warnings += _missing(plan, character, duration)
     return Report(errors=errors, warnings=warnings)

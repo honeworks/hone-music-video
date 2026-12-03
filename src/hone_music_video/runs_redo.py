@@ -15,7 +15,7 @@ from typing import Any
 
 import hone_flow as fk
 
-from hone_music_video import frame_stages, runs
+from hone_music_video import frame_stages, provided, runs
 from hone_music_video._auto_approve import scenes_ready
 from hone_music_video._gates import busy, pass_on_its_own
 from hone_music_video.errors import InvalidInput, NotFound, RunStateError
@@ -23,14 +23,15 @@ from hone_music_video.events import EventLog
 from hone_music_video.ports import Models
 from hone_music_video.project import Project
 from hone_music_video.prompt_words import words_of_speech
+from hone_music_video.records import Shots
 from hone_music_video.records_frame import SceneShots
 from hone_music_video.video_costs import write_costs
 from hone_music_video.workflow import build_workflow
 
 
-def shot_ids(shots: SceneShots, wanted: str | Sequence[str]) -> list[str]:
+def shot_ids(shots: SceneShots | Shots, wanted: str | Sequence[str]) -> list[str]:
     """The shot ids asked for, in plan order: ids, and ranges like `S012-S015` (both ends included)."""
-    order = [s.scene for s in shots.shots]
+    order = [s.id for s in shots.shots] if isinstance(shots, Shots) else [s.scene for s in shots.shots]
     found: set[str] = set()
     for text in [wanted] if isinstance(wanted, str) else wanted:
         first, _, last = (text, "", "") if text in order else text.partition("-")
@@ -101,33 +102,61 @@ def remake(project: Project, models: Models, *, on_event: runs.OnEvent | None = 
 
 
 def check_remake(project: Project) -> None:
-    """Why a remake is refused now: the run running, the scenes not approved, a scene without a picture."""
+    """Why a remake is refused now: the run running, the scenes (or the stills, 0036) not approved, a scene
+    without a picture or an import that would break the video."""
     _stopped(project)
+    if project.settings.stills == "provided":
+        if runs.stage_outputs(project, "review_stills")["review_stills"] is None:
+            raise RunStateError(f"{project.id}: approve the stills first (review_stills); the clips follow")
+        provided.ready(project)
+        return
     if runs.stage_outputs(project, "review_scenes")["review_scenes"] is None:
         raise RunStateError(f"{project.id}: approve the scenes first (review_scenes); the clips follow")
     scenes_ready(project)
 
 
+def _provided_shots(project: Project) -> Shots:
+    found = provided.shots_of(project)
+    if found is None:
+        raise RunStateError(f"{project.id} has no stills imported yet; import a zip first")
+    return found
+
+
 def redo_clips(project: Project, shots: str | Sequence[str]) -> list[str]:
-    """New clip seeds for these shots (`shots.json`): the next remake makes their clips again (0027 §7).
-    The shots, in order."""
-    found = frame_stages.read_shots(project)
-    ids = shot_ids(found, shots)
-    rows = [s.model_copy(update={"clip_seed": s.clip_seed + 1}) if s.scene in ids else s for s in found.shots]
-    frame_stages.write_shots(project, found.model_copy(update={"shots": rows}))
+    """New clip seeds for these shots (`shots.json`; the import's shots, 0036): the next remake makes
+    their clips again (0027 §7). The shots, in order."""
+    if project.settings.stills == "provided":
+        held = _provided_shots(project)
+        ids = shot_ids(held, shots)
+        provided.write_shots(project, provided.redo_seeds(held, ids))
+    else:
+        found = frame_stages.read_shots(project)
+        ids = shot_ids(found, shots)
+        rows = [
+            s.model_copy(update={"clip_seed": s.clip_seed + 1}) if s.scene in ids else s for s in found.shots
+        ]
+        frame_stages.write_shots(project, found.model_copy(update={"shots": rows}))
     EventLog(project.events_file).write("clip_seed", shots=ids)
     return ids
 
 
 def set_motion(project: Project, shot: str, text: str) -> list[str]:
-    """A shot's motion prompt (`shots.json`); the next remake makes its clip again. Returns the words of
-    speech or of the mouth it names (a warning: the video model would move the mouth, D-088)."""
+    """A shot's motion prompt (`shots.json`; the import's shots, 0036); the next remake makes its clip
+    again. Returns the words of speech or of the mouth it names (a warning: the video model would move
+    the mouth, D-088)."""
     if not text.strip():
         raise InvalidInput("the motion prompt is empty: say what moves and what stays still")
-    found = frame_stages.read_shots(project)
-    (shot_id,) = shot_ids(found, shot)
-    rows = [s.model_copy(update={"motion_prompt": text}) if s.scene == shot_id else s for s in found.shots]
-    frame_stages.write_shots(project, found.model_copy(update={"shots": rows}))
+    if project.settings.stills == "provided":
+        held = _provided_shots(project)
+        (shot_id,) = shot_ids(held, shot)
+        provided.write_shots(project, provided.set_motion(held, shot_id, text))
+    else:
+        found = frame_stages.read_shots(project)
+        (shot_id,) = shot_ids(found, shot)
+        rows = [
+            s.model_copy(update={"motion_prompt": text}) if s.scene == shot_id else s for s in found.shots
+        ]
+        frame_stages.write_shots(project, found.model_copy(update={"shots": rows}))
     EventLog(project.events_file).write("motion_edited", shot=shot_id)
     return words_of_speech(text, motion=True)
 

@@ -48,6 +48,8 @@ and adds the overnight queue (§13.1: prepare, run all prepared, retries, a kept
 [Change 0031](changes/0031-clips-only-for-picked-takes.md) (same branch) makes clips only for the takes in
 use unless `take_clips` is `"all"` (§2.3, §11.1). [Change 0032](changes/0032-lines-the-aligner-lost.md)
 (same branch) times a line the aligner lost from its heard words (§5.1).
+[Change 0036](changes/0036-stills-provided.md) (built 2026-10-31) adds a second kind of project: its stills
+are **provided** from outside after a brief (§2.3, §3.1, §10.1, §13.2; guarantees 85 to 89).
 [Change 0029](changes/0029-prompt-guideline-for-stills.md) (same branch) adds the still models' guideline
 from 100 hard cases: scene replies write their facts first, the shot list is planned around six facts no
 prompt makes the still models draw (§8.2b), and an extreme camera or a creature fight gets the place in
@@ -153,6 +155,7 @@ Defaults:
 | `polish` | `"off"` | `"on"`: each start frame is polished after it is drawn; `"off"`: the start frame is its draft. A new project is `"off"`; settings stored without it read `"on"`. It does not reach a planner. A take can record its own choice (`Take.polish`); a redo that draws a new start frame stores the project's setting then (0025 §6, D-155) |
 | `still_retries` | `2` | 0 to 5: a start frame whose draft has a major flag is drawn again from the check's corrected prompt, at most this many rounds (§10.4, 0015, D-087); not takes per shot (`pick_best_of`) |
 | `sheet_retries` | `2` | 0 to 5: a sheet take with a major flag from the judge is drawn again from its corrected prompt, at most this many rounds (§9.1, 0019, D-121); needs `quality_check` |
+| `stills` | `"planned"` | `"provided"`: the stills come from outside: the run writes a brief after the lyrics and waits for one zip of stills with their metadata; no scene is planned or drawn (§3.1, §10.1, 0036); fixed at creation, never given to a planner |
 | `models` | §3.2 | the model id per role; `models.sheets`, `models.views` and `models.stills` may name hosted entries (§3.2, D-128) |
 
 ### 2.4 The public API
@@ -210,6 +213,12 @@ errors: then it stops there as above (D-075, D-076).
 | 8 | `clips` | local video model | a raw clip per shot from its scene's picture in use (§10, §11) |
 | 9 | `finish` | local upscaler + interpolation | a finished clip per shot (§11.3) |
 | 10 | `assemble` | local (ffmpeg) | `video.mp4` with the song (§12) |
+
+A project whose stills are **provided** (`stills: "provided"`, 0036 §2) runs eight stages and two gates:
+stages 1 to 4 and `review_lyrics` as above, then `brief` (the brief for an external planner written to
+`current/brief/`, no model call; §10.1) and ⏸ `review_stills` (the run waits for the owner's zip; approving
+takes the import), then `clips`, `finish` and `assemble` as above. `plan`, `check_plan`, `scenes` and their
+gates are not in its workflow; `stages_for(settings)` names a project's stages.
 
 The gates are `review_lyrics`, `review_plan` and `review_scenes`. An unattended project passes each on its
 own unless its check reports errors; at `review_scenes` it accepts every hold and takes each pick's first
@@ -735,6 +744,52 @@ picked, used, redone or replaced since gets a new start frame and only its clip 
 takes of a scene with several are kept as start frames too (not `still.png`), so their clips can be made
 (0028 §5).
 
+### 10.1 Provided stills (0036)
+
+The owner plans the shots and makes the stills with a planner and an image model of their own; the
+project keeps what it does well: the timed lyrics, the clips, the finishing and the assembly.
+
+**The brief** (stage `brief`, after the lyrics are approved): `current/brief/brief.md`, for a person or a
+model to read, holds the video (name, length, aspect ratio, final size and frame rate, style, pace, mood),
+the owner's story and feeling, the transcript (every section with its notes, every line with its id and
+times and every word with its times, the instrumental spans), the rules of the shots (the tiling, the
+limits, no cut inside a word, the pace's preferred length, `faces` and the length the larger clip size
+allows, no speech), the limits of the video of §8.3 word for word, what the stills must be (type, size,
+the centre crop) and the format of the zip with one example; `transcript.json` is the approved timeline.
+`hone-music-video brief` prints the folder (writing the brief again when it is missing); the dashboard
+downloads both files as one zip (`GET /api/projects/<id>/brief`).
+
+**The zip**: `metadata.json` and the stills beside it (at the root, or all in one top folder). Per shot,
+required: `id` (`S001`, in time order), `start_ms`, `end_ms`, `still` (a file in the zip), `motion_prompt`;
+optional: `lines`, `beat` (kept as the shot's prompt), `faces` (the larger clip size). Unknown fields are
+refused. At most 255 shots, 25 MB a still, 2 GB together once unpacked.
+
+**The import** (`hone-music-video stills PROJECT FILE.zip`, `hmv.import_stills`, `POST
+/api/projects/<id>/stills` with the zip as the body, written to `current/uploads/` as it arrives): the
+zip is read entry by entry, never extracted whole, and refused whole with the reason when the metadata
+is missing, twice or does not fit, an entry's path leaves its folder, a named still is missing, not PNG,
+JPEG or WebP, over the limits or does not decode. The shots then become §4.3's (`framing` medium with
+`faces`, else wide; no cast or camera; the beat as the still prompt; a shot's clip seed kept by id from the
+import before) and are checked with `check_shots(..., provided=True)`: the tiling, the lengths, no cut
+inside a sung word, the ids, a sung word longer than the longest shot, the lines when any shot names
+them, cuts far from a boundary, the pace and the words of speech in a motion prompt; the cast, framing,
+anchor and model-limit rules do not apply; `faces-long` warns of a face shot longer than the larger size
+allows (D-082). Each still is centre-cropped to the aspect ratio, scaled down to the output size when
+larger and never up, and kept as the shot's start frame: `current/shots/<id>/versions/stills-<key>.png`
+with a `Made` record (`model: "provided"`, the beat as its prompt, the zip and the file by sha256 and the
+crop in `inputs`), `key` the sha256 of the bytes kept, and `still.png`; a key that exists is not written
+again (D-009); the zip is kept once as `current/uploads/<sha12>.zip`. The import is recorded as
+`current/provided.json` (`Provided`: when, the zip, the shots, the stills, the report) over the last one,
+with `current/shots.json`, and a `stills_imported` event. An import is refused while the run is running.
+
+**The gate.** `review_stills` is approved when an import exists and no error of its report would break
+the video (the acceptable ones with `accept_errors`, D-027); approving decides the gate with the
+`Provided` record through hone-flow's `edit`, as `review_scenes` does. Unattended, an import without
+errors passes the gate at once; with errors, or before an import, the run stops there with the reason.
+The clips stage reads `current/provided.json`, so a zip imported after the video followed by `remake`
+makes again only the shots whose still bytes, motion prompt or clip seed changed (§11.2); `motion` and
+`redo` edit the import's shots.
+
 ## 11. Clips and finishing
 
 ### 11.1 Clips
@@ -837,6 +892,7 @@ project already running or queued is refused (409).
 | Plan | the planned shots on the song's timeline with framing, cast, camera, the scene's prompt and the motion prompt; the checks under each shot; what the planner's repairs left; Approve, or plan again with a note; "Open its scene"; **Calls** (0030 §2): every kept planner call in the order made with its model, time, the repairs it was asked for and the problems the code found in its reply; a row opens the data sent, the system prompt and the reply (`GET …/calls`, `GET …/calls/<name>`) |
 | Scenes | a **board** first (0030 §1): one card per shot in time order like the Clips view (the scene's picture in use, its state, beat, time and length, cast, framing, versions) under the song's timeline, then the characters', objects' and places' pictures by subject; a card opens the scene viewer over the page: Hone Frame's item panel (the picture large, what made it, every version, accept, pick, mark to run, unmark, replace with a file, use a version, its fields) beside the shot (its times, beat, feel and evidence, the lines sung over it, camera, motion prompt), ←/→ and Esc, "Open in the workspace". Then, as a tab, Hone Frame's workspace for the frame project (§9): the run bar (Run, Pause, Resume, Stop, the item being made, n of m, the estimate and its end, the licence warnings), the items in file order with their status, marks, flags and versions, the open item (accept, pick, mark to run, unmark, replace with a file, use a version, each with the dependants question; its fields saved to the file), the activity; tabs for the sheets, the project file (edited and saved, checked like an import) and the guide; above it the `review_scenes` gate, approvable once every scene has a picture in use |
 | Clips | every shot's clip as it arrives, raw while it is finished, hover to play; its motion prompt; per shot "New clip (new seed)" and "Remake with the edited prompt" (only that clip), "Change its scene"; **Remake changed clips**; a click opens the scene viewer |
+| Stills | a provided project's view instead of Plan and Scenes (0036): the gate's controls, **Download the brief**, the zip's upload (the request's body, not JSON); after the import, each shot on the song's timeline with its still, times, lines, motion prompt, beat and findings, the zip's own warnings, the upload of another zip; a card opens the scene viewer |
 | Preview | the song with, at each moment, the shot that covers it, from the best file it has: the finished clip, the raw clip, the start frame (while the scenes are made, the scene's picture in use), else a dark card (0024 §3) |
 | Video | the assembled video with the song; download the video, the edit list and the edit for editors (§12.1); what the video cost (§13.5); assemble again |
 
@@ -1135,6 +1191,25 @@ start frames, 54 and 58 where they are about polish, and 59); 60 to 66 are new (
     subject prompt is repaired twice before what is left is kept (0034 §5).
 79. The review call sees which shots are made `from_scene` (0034 §4, D-182;
     `tests/unit/test_still_guideline.py`).
+85. A project with `stills: "provided"` runs the lyrics stages, writes the brief (the approved timeline
+    with every word's times, the rules, the limits of the video word for word and the format) and waits at
+    `review_stills`; no planner and no image model is called; a project stored without the setting runs
+    as before (0036 §2, §3; `tests/e2e/test_ac85_stills_provided.py`, `tests/unit/test_brief.py`).
+86. A zip is read entry by entry and refused whole, with the reason, when its metadata is missing,
+    strict reading fails, an entry's path leaves its folder, a named still is missing, a still does not
+    decode or is over the limits; a valid zip's shots are checked against the timeline with the timing,
+    word, length, lines, faces and motion-prompt rules, and the findings are kept with the import (0036
+    §5; `tests/unit/test_provided.py`).
+87. Each still is centre-cropped to the aspect ratio, never scaled up, kept as a version keyed by its
+    bytes with its origin recorded, and the clip made from it is keyed by it, so a later zip followed by
+    `remake` makes again only the shots whose still, motion prompt or times changed (0036 §5, §6;
+    `test_ac85_stills_provided.py`).
+88. `review_stills` cannot be approved without an import or with an error that would break the video;
+    unattended, an import without errors approves it and the run goes on to the clips; an import while
+    the run is running is refused (0036 §5; `test_ac85_stills_provided.py`, `test_dashboard_stills.py`).
+89. The brief and the import are reachable from the CLI (`brief`, `stills`, `new --stills provided`) and
+    the dashboard (the gate card's download and upload, the Stills view, the New video switch) (0036
+    §7, §8; `tests/integration/test_dashboard_stills.py`, `tests/integration/test_cli.py`).
 
 ## 15. Known limits (0.1)
 

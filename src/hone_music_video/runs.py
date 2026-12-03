@@ -11,7 +11,7 @@ from typing import Any
 
 import hone_flow as fk
 
-from hone_music_video import frame_stages, pause
+from hone_music_video import frame_stages, pause, provided
 from hone_music_video import owner_timing as timing
 from hone_music_video._auto_approve import approved_unattended, scenes_ready
 from hone_music_video._gates import OnEvent, decide, gate_waiting, pass_on_its_own, resume_or_fork
@@ -22,14 +22,21 @@ from hone_music_video.ports import Models
 from hone_music_video.project import Project, set_prepare
 from hone_music_video.records import Report, Song
 from hone_music_video.video_costs import write_costs
-from hone_music_video.workflow import GATES, ITEM, NAME, STAGES, build_workflow, song_item
+from hone_music_video.workflow import GATES, ITEM, NAME, build_workflow, song_item, stages_for
 
 # gates whose stage reads the owner's note when run again (D-015)
 RERUNNABLE = ("review_lyrics", "review_plan")
-# gates that are not approved while their check reports errors: the check, what to say (D-015)
+# gates that are not approved while their check reports errors: the check, what to say (D-015); the
+# stills' check is the import's own report (0036)
+NOTE = "with a note (`hone-music-video reject --note ...`)"
 CHECKED = {
-    "review_lyrics": ("check_lyrics", "the timed lyrics have {n} errors", "run the lyrics stage again"),
-    "review_plan": ("check_plan", "the shot list has {n} errors", "plan the scenes again"),
+    "review_lyrics": (
+        "check_lyrics",
+        "the timed lyrics have {n} errors",
+        f"run the lyrics stage again {NOTE}",
+    ),
+    "review_plan": ("check_plan", "the shot list has {n} errors", f"plan the scenes again {NOTE}"),
+    "review_stills": ("stills", "the stills have {n} errors", "import a zip that fixes them"),
 }
 PER_SHOT = ("clips", "finish")
 
@@ -170,10 +177,7 @@ def _accepted(project: Project, gate: str, accept_errors: bool, report: Report |
         why = f"{blocking} of them cannot be accepted; "
     else:
         why = "approve with accept_errors (`approve --accept-errors`) to keep them, or "
-    raise RunStateError(
-        f"{found.format(n=len(errors))} ({check}); {why}"
-        f"{again} with a note (`hone-music-video reject --note ...`)"
-    )
+    raise RunStateError(f"{found.format(n=len(errors))} ({check}); {why}{again}")
 
 
 def _note_kept(run: fk.Run, gate: str) -> str:
@@ -191,12 +195,16 @@ def approve(project: Project, gate: str | None = None, *, note: str = "", accept
     timed = timing.under_review(project, run) if waiting == "review_lyrics" else None
     if timed and timed.kept and note.strip():  # hone-flow's edit keeps no note (D-113)
         raise InvalidInput("an approval with your timing keeps no note (it is an edit); approve without one")
-    accepted = _accepted(project, waiting, accept_errors, timed.report if timed else None)
+    stills = provided.ready(project) if waiting == "review_stills" else None  # the import (0036 §5)
+    report = timed.report if timed else stills.report if stills else None
+    accepted = _accepted(project, waiting, accept_errors, report)
     if accepted:
         note = f"{note} (accepted {len(accepted)} errors: {', '.join(accepted)})".strip()
     if waiting == "review_scenes":  # the scenes as they are now: the pictures picked since (0027 §5)
         scenes = scenes_ready(project)
         decide(project, lambda: run.edit(waiting, ITEM, value=scenes))
+    elif stills is not None:  # the stills as imported: the gate's output becomes the import (0036 §5)
+        decide(project, lambda: run.edit(waiting, ITEM, value=stills))
     elif timed and timed.kept:  # the gate's output becomes the owner's timeline (0018, D-113)
         decide(project, lambda: run.edit(waiting, ITEM, value=timed.timeline))
     else:
@@ -248,10 +256,20 @@ def stage_outputs(project: Project, *stages: str) -> dict[str, Any]:
     return {s: run.output(s, ITEM) if run and state.get(f"{s}/{ITEM}") == "done" else None for s in stages}
 
 
-def _shot_progress(project: Project, stage: str) -> tuple[int, int] | None:
+def shot_ids(project: Project) -> list[str] | None:
+    """The shots' ids once there are shots: the frame plan's, or the imported stills' (0036)."""
+    if project.settings.stills == "provided":
+        shots = provided.shots_of(project)
+        return [s.id for s in shots.shots] if shots else None
     if not (project.root / frame_stages.FOLDER / frame_stages.SHOTS).is_file():
         return None
-    ids = [s.scene for s in frame_stages.read_shots(project).shots]
+    return [s.scene for s in frame_stages.read_shots(project).shots]
+
+
+def _shot_progress(project: Project, stage: str) -> tuple[int, int] | None:
+    ids = shot_ids(project)
+    if ids is None:
+        return None
     done = sum((project.current / "shots" / i / CHOSEN[stage]).is_file() for i in ids)  # the chosen files
     return done, len(ids)
 
@@ -286,12 +304,12 @@ def _run_status(run: fk.Run) -> str:
 
 def status(project: Project) -> RunState:
     """The run's status, the gate waiting and every stage, read from the run folder."""
-    run = latest_run(project)
+    run, names = latest_run(project), stages_for(project.settings)
     if run is None:
-        stages = [Stage(n, s, "not_started", GATES.get(s)) for n, s in enumerate(STAGES, 1)]
+        stages = [Stage(n, s, "not_started", GATES.get(s)) for n, s in enumerate(names, 1)]
         return RunState(project=project.id, status="not_started", stages=stages)
     steps = {s.step: s for s in run.steps(item=ITEM)}
-    stages = [_stage(project, n, s, steps) for n, s in enumerate(STAGES, 1)]
+    stages = [_stage(project, n, s, steps) for n, s in enumerate(names, 1)]
     status = _run_status(run)
     if status == "running":  # a failed step keeps its record until the resume's attempt ends: it runs again
         stages = [

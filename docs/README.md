@@ -9,6 +9,7 @@ section numbers there (design §5.3) are the ones the code and these guides refe
 | [cast.md](cast.md) | stages 5 to 7: the cast plan, the turnaround sheets, picking a take, the character packs |
 | [shots.md](shots.md) | stages 8 and 9: the shot plan, its checks and repairs; the shot gate |
 | [render.md](render.md) | stages 10 to 13: start frames and their check, clips, finishing; redoing a shot |
+| [stills.md](stills.md) | stills provided (0036): the brief, the zip of stills and its metadata, the import and its checks |
 | [assembly.md](assembly.md) | stage 14: the video cut to the millisecond, the edit list, assembling again |
 | [operations.md](operations.md) | notifications (Slack, Telegram, ...), what a video cost, the edit for DaVinci Resolve and Premiere |
 | [dashboard.md](dashboard.md) | the web dashboard: every view and what it does |

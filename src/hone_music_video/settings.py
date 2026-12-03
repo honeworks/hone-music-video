@@ -14,6 +14,8 @@ from hone_music_video.errors import InvalidInput
 AspectRatio = Literal["16:9", "9:16", "1:1", "4:5"]
 Pace = Literal["calm", "balanced", "energetic"]  # how the shots are cut (0009, D-084)
 TakeClips = Literal["picked", "all"]  # clips for the take in use only, or for every take (0031)
+# the stills planned and drawn here, or provided from outside after a brief (0036)
+Stills = Literal["planned", "provided"]
 PACES: tuple[Pace, ...] = get_args(Pace)
 RETIRED_ROLES = ("upscale", "interpolation")  # replaced by `finish` in M5 (D-032)
 # the settings and roles of the scene pipeline before 0027 (cast, sheets, packs, references, the judges,
@@ -65,6 +67,7 @@ class Settings(BaseModel):
     pace: Pace = "balanced"  # calm: long shots, cuts on lines; energetic: short shots (0009, D-084)
     mood: str = ""  # free words, any language: light, colour, camera speed, stillness, faces (0009)
     take_clips: TakeClips = "picked"  # "all": every take of a scene gets its clip overnight (0028 §5, 0031)
+    stills: Stills = "planned"  # "provided": a brief out, a zip of stills in, the video from there (0036)
     models: ModelRoles = ModelRoles()
 
     @model_validator(mode="after")
@@ -77,9 +80,9 @@ class Settings(BaseModel):
         return self
 
     def for_planner(self) -> dict[str, Any]:
-        """The settings a planner needs, as data (design §7.1): everything but the model ids and which
-        takes get clips."""
-        return self.model_dump(mode="json", exclude={"models", "take_clips"})
+        """The settings a planner needs, as data (design §7.1): everything but the model ids, which
+        takes get clips and where the stills come from."""
+        return self.model_dump(mode="json", exclude={"models", "take_clips", "stills"})
 
 
 def problems_of(error: ValidationError) -> list[str]:

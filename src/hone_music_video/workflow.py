@@ -1,6 +1,7 @@
 # pyright: reportUnusedFunction=false
 # (the steps are registered by their decorators, never called by name)
-"""The hone-flow workflow of a project (design §3.1): the 10 stages as steps, the 3 owner gates (0027).
+"""The hone-flow workflow of a project (design §3.1): the 10 stages as steps, the 3 owner gates (0027); for
+a project whose stills are provided, 8 stages and 2 gates (0036 §2).
 
 The run has one item, the song. Every stage is a step of it, so a run killed during a stage resumes at
 that stage and keeps every finished one (hone-flow commits per step); the frame run keeps every picture
@@ -14,7 +15,7 @@ from typing import Any
 
 import hone_flow as fk
 
-from hone_music_video import frame_plan, frame_stages, notify, pause
+from hone_music_video import frame_plan, frame_stages, notify, pause, provided, stills_brief
 from hone_music_video import stages_make as make
 from hone_music_video import stages_plan as plan
 from hone_music_video._files import write_json
@@ -27,6 +28,7 @@ from hone_music_video.ports import Models
 from hone_music_video.project import Project, StoredSheet
 from hone_music_video.records import Assembly, Report, ShotFiles, Shots, Song, Timeline, Words
 from hone_music_video.records_frame import Planned, Scenes
+from hone_music_video.records_stills import Brief, Provided
 from hone_music_video.settings import Settings, stored
 from hone_music_video.shots_check import check_shots as check_shots_of
 from hone_music_video.stages_plan import accept as keep_record
@@ -34,24 +36,24 @@ from hone_music_video.stages_plan import accept as keep_record
 NAME = "video"  # runs live at <project>/runs/video/runs/<run id>/
 PREPARED = "prepared: every hosted call is made; resume to make the scenes, clips and video (0028)"
 ITEM = "song"
-STAGES = (
-    "measure",
-    "transcribe",
-    "lyrics",
-    "check_lyrics",
-    "plan",
-    "check_plan",
-    "scenes",
-    "clips",
-    "finish",
-    "assemble",
-)
-# The owner's gates, after the stage whose result they review (design §3.1, 0027).
+LYRICS_STAGES = ("measure", "transcribe", "lyrics", "check_lyrics")
+MAKE_STAGES = ("clips", "finish", "assemble")
+STAGES = (*LYRICS_STAGES, "plan", "check_plan", "scenes", *MAKE_STAGES)  # a planned project (design §3.1)
+PROVIDED_STAGES = (*LYRICS_STAGES, "brief", *MAKE_STAGES)  # a project whose stills are provided (0036 §2)
+ALL_STAGES = tuple(dict.fromkeys((*STAGES, *PROVIDED_STAGES)))
+# The owner's gates, after the stage whose result they review (design §3.1, 0027, 0036).
 GATES = {
     "check_lyrics": "review_lyrics",
     "check_plan": "review_plan",
     "scenes": "review_scenes",
+    "brief": "review_stills",
 }
+
+
+def stages_for(settings: Settings) -> tuple[str, ...]:
+    """The stages of a project's run: by where its stills come from (0036)."""
+    return PROVIDED_STAGES if settings.stills == "provided" else STAGES
+
 
 Conf = fk.Param[dict[str, Any]]  # the settings, recorded as the run's param
 Remake = fk.Param[int]  # how many remakes the run is (0027 §7): a new value runs the clips again
@@ -161,17 +163,49 @@ def _frame_stages(wf: fk.Workflow, job: JobOf) -> None:
         return scenes
 
 
-def _make_stages(wf: fk.Workflow, job: JobOf) -> None:
-    # Each reads the scenes as they are now (the pictures in use, the motion prompts of shots.json): a
-    # remake forks the run from `clips`, and only the shots that changed are made again (0027 §7).
-    @wf.step(version="4", deterministic=False)
-    def clips(review_scenes: Scenes, settings: Conf, ctx: fk.Context, *, remake: Remake = 0) -> ShotFiles:
-        # `remake` is read only so that a fork with a new value runs the clips again with the same seeds
-        # (a refresh would give every clip a new seed): only a changed shot gets a new key (D-009)
+def _provided_stages(wf: fk.Workflow, job: JobOf) -> None:
+    """A project whose stills are provided (0036 §2): the brief after the lyrics, then a gate that waits
+    for the owner's zip; its output is the import, put there by `runs.approve` through hone-flow's edit."""
+
+    @wf.step(version="1")
+    def brief(review_lyrics: Timeline, settings: Conf, ctx: fk.Context) -> Brief:
         made = job(settings, ctx)
-        shots, stills = _scenes(made)
-        every = made.settings.take_clips == "all"  # else only the takes in use (0031)
-        return make.clips(made, shots, stills, frame_stages.takes_now(made.project, made) if every else None)
+        provided.keep_timeline(
+            made.project, review_lyrics
+        )  # the approved lyrics: the import checks against it
+        return stills_brief.write_brief(made.project, review_lyrics)
+
+    @wf.gate(version="1")
+    def review_stills(brief: Brief) -> Provided:
+        return Provided()  # nothing imported yet: the approval replaces it with the import (0036 §5)
+
+
+def _clips(made: Job) -> ShotFiles:
+    """Stage `clips`: a raw clip per shot from the start frames as they are now (0027 §7)."""
+    shots, stills = _scenes(made)
+    every = made.settings.take_clips == "all" and made.settings.stills == "planned"  # else only in use (0031)
+    return make.clips(made, shots, stills, frame_stages.takes_now(made.project, made) if every else None)
+
+
+def _make_stages(wf: fk.Workflow, job: JobOf, *, provided_stills: bool) -> None:
+    # Each reads the shots as they are now (the pictures in use, the motion prompts): a remake forks the
+    # run from `clips`, and only the shots that changed are made again (0027 §7). `remake` is read only so
+    # that a fork with a new value runs the clips again with the same seeds (a refresh would give every clip
+    # a new seed): only a changed shot gets a new key (D-009). The clips follow the gate of the project's
+    # kind: the scenes' (0027) or the stills' (0036).
+    if provided_stills:
+
+        @wf.step(version="1", deterministic=False)
+        def clips(  # pyright: ignore[reportRedeclaration] - one `clips` step per kind of project
+            review_stills: Provided, settings: Conf, ctx: fk.Context, *, remake: Remake = 0
+        ) -> ShotFiles:
+            return _clips(job(settings, ctx))
+
+    else:
+
+        @wf.step(version="4", deterministic=False)
+        def clips(review_scenes: Scenes, settings: Conf, ctx: fk.Context, *, remake: Remake = 0) -> ShotFiles:
+            return _clips(job(settings, ctx))
 
     @wf.step(version="4", deterministic=False)
     def finish(clips: ShotFiles, settings: Conf, ctx: fk.Context) -> ShotFiles:
@@ -185,7 +219,11 @@ def _make_stages(wf: fk.Workflow, job: JobOf) -> None:
 
 
 def _scenes(made: Job) -> tuple[Shots, ShotFiles]:
-    """The scenes in use, each a start frame; refused while a scene has no picture in use."""
+    """The shots and their start frames as they are now: the scenes in use, refused while a scene has no
+    picture in use; or the stills imported, refused while none would make the video (0036)."""
+    if made.settings.stills == "provided":
+        imported = provided.ready(made.project)
+        return imported.shots, imported.stills
     found = frame_stages.scenes_now(made.project, job=made)
     if found.shots is None or found.stills is None:
         raise InvalidInput(f"the scenes are not ready: {found.reason}; pick or make them, then go on")
@@ -209,6 +247,8 @@ def build_workflow(project: Project, models: Models) -> fk.Workflow:
     def job(settings: dict[str, Any], ctx: fk.Context) -> Job:
         return Job(project, stoppable, Settings.model_validate(stored(settings)), events, ctx.seed)
 
-    for add in (_lyrics_stages, _frame_stages, _make_stages):
-        add(wf, job)
+    provided_stills = project.settings.stills == "provided"
+    _lyrics_stages(wf, job)
+    (_provided_stages if provided_stills else _frame_stages)(wf, job)
+    _make_stages(wf, job, provided_stills=provided_stills)
     return wf

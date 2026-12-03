@@ -15,6 +15,7 @@ lists the guarantees the tests check. Why the design looks like this:
 **Status:** the design (0001) is `accepted` (2026-10-10); milestones M1 to M6 and changes 0002 to 0008, 0014, 0020, 0021, 0022, 0024 and 0025 are built (released in 0.1.0). 0026, 0027 (Hone Frame is the only scene pipeline, re-implemented in `hone_music_video.frame`), 0028 (feeling-first planning, takes overnight, the overnight queue) 0029 (the still models' prompt guideline) 0030 (the Scenes board, the planner's calls, line starts from the heard words) 0031 (clips only for the picked takes), 0032 (lines the aligner lost timed from the heard words) and 0033 (one prompt at a time) are built (experimental; merged to `main` on 2026-10-18). 0034 (scene
 references made for an edit model: the place first, one master per setup) is built and measured
 (2026-10-31; its wide-shots-in-words and expression parts were dropped).
+0036 (stills provided: a brief out, a zip of stills in, the video from there) is built (2026-10-31).
 Do not implement anything the owner has not accepted.
 
 ## Commands
@@ -32,7 +33,7 @@ scripts/gpu-lock.sh uv run pytest -m gpu   # real-model tests, under the machine
 |---|---|
 | `settings.py` | `Settings` and `ModelRoles` (design §2.3, §3.2); the settings and roles retired by 0027 dropped on read |
 | `project.py` | the project folder: `create_project`, `open_project`, `list_projects` (§4); given sheets and poses |
-| `records.py`, `records_timeline.py`, `records_frame.py` | the JSON records, integer milliseconds (§4.1 to §4.3, D-009); stages 1 to 4 and the shared field types in the second; the planner's replies, the frame plan, the shots' sidecar and the scenes in the third (0027) |
+| `records.py`, `records_timeline.py`, `records_frame.py`, `records_stills.py` | the JSON records, integer milliseconds (§4.1 to §4.3, D-009); stages 1 to 4 and the shared field types in the second; the planner's replies, the frame plan, the shots' sidecar and the scenes in the third (0027); the zip's metadata, the import and the brief in the fourth (0036) |
 | `ports.py` | the `Models` port (with `image_info`, `image_models`, `image_guide`, 0027); `adapters/hone_models.py` is the real one, `testing/` has `FakeModels` |
 | `adapters/hosted_speech.py` | the in-library transcription client for an OpenAI-compatible gateway, until hone-models has one (D-002, D-017) |
 | `adapters/vocals.py` | Demucs vocal isolation on the CPU (the optional `separate` extra), until hone-models has one (D-041) |
@@ -49,6 +50,7 @@ scripts/gpu-lock.sh uv run pytest -m gpu   # real-model tests, under the machine
 | `music.py`, `frame_review.py` | the song's shape measured per part with ffmpeg and numpy (0028 §1); the arc and camera checks and the review call that reads the shot list for the feeling (0028 §2) |
 | `frame_stages.py` | stage 5's install of the plan, stage 7 (`scenes`: the frame run driven, paused, stopped), the scenes in use as start frames, the dashboard's frame runners |
 | `_shot_jobs.py` | what stages 8 and 9 share: a shot's folder, its job, making them (D-005) |
+| `stills_brief.py`, `provided_zip.py`, `provided.py`, `runs_stills.py` | a provided project (0036, §10.1): the brief written after the lyrics; the zip read entry by entry and checked (the second); each still cropped and kept as a start frame, the import recorded; the import as the CLI and the dashboard call it |
 | `_video.py` | ffmpeg for the assembly: a clip measured, cut to its frames, the cuts joined under the song (§12, D-035) |
 | `_jobs.py` | what the stages share: `Job`, and making a generated file as a kept version (D-009) |
 | `_blank.py` | a blank picture or clip refused before it is kept (0025 §4) |
@@ -63,10 +65,10 @@ scripts/gpu-lock.sh uv run pytest -m gpu   # real-model tests, under the machine
 | `video_costs.py` | what a video cost: the hosted calls' recorded prices and every stage's time (§13.5, D-062) |
 | `editor_files.py` | the edit for editors: FCP7 XML and a CMX3600 EDL beside `edl.json` (§12.1, D-063) |
 | `_dashboard_runner.py` | the dashboard's runner: one project at a time, the queue kept in `<projects>/.queue.json`, a failed run resumed twice (0028 §6) |
-| `dashboard.py`, `_dashboard_api.py`, `_dashboard_frame.py`, `dashboard_page/` | the dashboard (§13): server, JSON API (prepare, run all prepared, 0028), the frame API mounted under `/api/projects/<id>/frame/` (0027 §6), the page; `views/scenes.js` mounts the board (`views/scene-board.js`, the viewer `views/scene-frame.js`, 0030) and Hone Frame's screens ported in `dashboard_page/frame/`, `views/calls.js` the calls (0030), `views/plan.js` the Plan view, `decide.js` every gate's controls (0018), `views/timing.js` the Lyrics view's timing editor (D-119), `views/clips.js`, `views/board.js`, `views/scene-parts.js` and `views/scene.js` the clips and the scene viewer, `views/preview.js` the Preview (0024) |
+| `dashboard.py`, `_dashboard_api.py`, `_dashboard_frame.py`, `dashboard_page/` | the dashboard (§13): server, JSON API (prepare, run all prepared, 0028), the frame API mounted under `/api/projects/<id>/frame/` (0027 §6), the page; `views/scenes.js` mounts the board (`views/scene-board.js`, the viewer `views/scene-frame.js`, 0030) and Hone Frame's screens ported in `dashboard_page/frame/`, `views/calls.js` the calls (0030), `views/plan.js` the Plan view, `decide.js` every gate's controls (0018), `views/timing.js` the Lyrics view's timing editor (D-119), `views/clips.js`, `views/board.js`, `views/scene-parts.js` and `views/scene.js` the clips and the scene viewer, `views/preview.js` the Preview (0024), `views/stills.js` the Stills view of a provided project (0036) |
 | `_dashboard_calls.py` | the hosted calls for the Plan and Lyrics views: the kept planner calls with what was sent, the transcriptions (0030 §2) |
 | `_dashboard_records.py`, `_dashboard_files.py`, `_dashboard_versions.py` | what the project views read; which files are served (the frame's pictures and thumbnails too), byte ranges; a shot's versions for the scene viewer (0024) |
-| `cli.py`, `_cli_redo.py`, `_cli_frame.py` | the `hone-music-video` command; `remake`, `redo`, `motion`, `pause`; `frame` (Hone Frame's actions) |
+| `cli.py`, `_cli_redo.py`, `_cli_frame.py` | the `hone-music-video` command; `brief`, `stills` (0036); `remake`, `redo`, `motion`, `pause`; `frame` (Hone Frame's actions) |
 | `data/frame_guide/` | Hone Frame's prompt guide, copied word for word, and its image model's notes (0026) |
 | `data/prompts/` | the planners' system prompts, the model limits of §8 among them |
 | `data/models.toml`, `data/workflows/` | the library's hone-models entries and ComfyUI workflows (D-008, D-018, D-022, D-032, D-033) |

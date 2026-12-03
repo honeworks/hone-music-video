@@ -155,14 +155,16 @@ def test_the_style_presets_name_no_era() -> None:
         assert not re.search(eras, look, re.IGNORECASE), name
 
 
-def read_form(fields: dict[str, Any], pace: str | None, frame: list[str]) -> Any:
+def read_form(fields: dict[str, Any], pace: str | None, frame: list[str], provided: bool = False) -> Any:
     """What the New video form sends from these field values (by id; `pace` is the checked radio, or none;
-    `frame` the checked image models), read through a stand-in for the form."""
+    `frame` the checked image models; `provided` the Stills provided switch, 0036), read through a stand-in
+    for the form."""
     body = f"""
         const fields = {json.dumps(fields)}, pace = {json.dumps(pace)}, frame = {json.dumps(frame)};
         const form = {{
           querySelector: (selector) => selector === "input[name=pace]:checked"
             ? (pace === null ? null : {{ value: pace }})
+            : selector === "#stills-provided" ? {{ checked: {json.dumps(provided)} }}
             : {{ value: String(fields[selector.slice(1)] ?? "") }},
           querySelectorAll: (selector) =>
             selector === "#model-frame input:checked" ? frame.map((value) => ({{ value }})) : [],
@@ -198,6 +200,9 @@ def test_the_form_sends_pace_mood_style_and_the_image_models_the_server_accepts(
     assert settings.model_dump(mode="json") == expected
     defaults = hmv.Settings().model_dump(mode="json")["models"]["frame"]
     assert read_form(default_fields(), None, defaults)["pace"] == "balanced"  # no choice checked
+    assert read_form(default_fields(), None, defaults)["stills"] == "planned"
+    provided = read_form(default_fields(), None, defaults, provided=True)  # the Stills provided switch (0036)
+    assert provided["stills"] == "provided" and parse_settings(provided).stills == "provided"
 
 
 def test_the_page_has_the_bell_and_its_controls() -> None:

@@ -10,7 +10,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from hone_music_video import frame_stages, runs
+from hone_music_video import frame_stages, provided, runs
 from hone_music_video.events import EventLog
 from hone_music_video.progress import DEFAULT_MS, Current, Timed, Work, clip_default, overall, stage_progress
 from hone_music_video.project import Project
@@ -104,7 +104,9 @@ def _work(project: Project, stage: str, events: Sequence[Event], shots: Shots | 
 
 
 def _shots(project: Project) -> Shots | None:
-    """The shot list of the frame plan, once there is one."""
+    """The shot list of the frame plan, once there is one; the imported stills' shots (0036)."""
+    if project.settings.stills == "provided":
+        return provided.shots_of(project)
     return frame_stages.as_shots(frame_stages.read_shots(project)) if frame_stages.has_plan(project) else None
 
 
@@ -120,7 +122,8 @@ def project_progress(project: Project, state: runs.RunState, now_ms: int) -> dic
         if status[name] in SHOWN
     }
     whole = None
-    if shots is not None and status.get("scenes") == "done":  # the overall once the scenes are made
+    pictured = status.get("scenes") == "done" or status.get("brief") == "done"  # the stills exist (0036)
+    if shots is not None and pictured:  # the overall once the scenes are made
         works = [_work(project, n, events, shots, status[n]) for n in LONG_PART if status[n] != "done"]
         found = overall(works, now_ms)
         whole = found.as_dict() | {"ends_ms": now_ms + found.left_ms} if found else None

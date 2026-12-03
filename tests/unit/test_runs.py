@@ -16,7 +16,7 @@ def test_a_new_project_has_not_started(project: hmv.Project) -> None:
     state = hmv.status(project)
     assert state.status == "not_started" and state.run_id is None and state.waiting is None
     assert [s.name for s in state.stages] == list(hmv.STAGES)
-    assert [s.gate for s in state.stages if s.gate] == list(hmv.GATES.values())
+    assert [s.gate for s in state.stages if s.gate] == [hmv.GATES[s] for s in hmv.STAGES if s in hmv.GATES]
 
 
 def test_the_run_stops_at_each_gate_in_order(project: hmv.Project) -> None:

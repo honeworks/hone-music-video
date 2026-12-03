@@ -53,6 +53,7 @@ function describe(ctx, event) {
     case "frame": return ["image", `Scenes: ${humanize(event.kind)}${event.item ? ` ${event.item}` : ""}`];
     case "clip_seed": return ["sparkle", `New clip seeds: ${(event.shots || []).join(", ")}`];
     case "motion_edited": return ["clips", `${event.shot}: motion prompt edited`];
+    case "stills_imported": return ["upload", `Stills imported: ${event.shots} shots, ${event.errors} errors, ${event.warnings} warnings`];
     case "gate_approved": return ["hand", `${GATE_NAMES[event.gate] || humanize(event.gate)}: approved`];
     case "gate_auto_approved": return ["check", `${GATE_NAMES[event.gate] || humanize(event.gate)}: approved automatically`];
     case "auto_stopped": return ["alert", `${GATE_NAMES[event.gate] || humanize(event.gate)}: stopped, needs you (${event.reason})`];

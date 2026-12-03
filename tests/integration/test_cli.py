@@ -13,7 +13,19 @@ from hone_music_video.testing import make_picture, make_song
 
 def test_help_runs_as_a_program() -> None:
     done = subprocess.run(["hone-music-video", "--help"], capture_output=True, text=True, check=True)  # noqa: S607
-    for command in ("dashboard", "new", "run", "resume", "status", "approve", "frame", "remake", "export"):
+    for command in (
+        "dashboard",
+        "new",
+        "run",
+        "resume",
+        "status",
+        "approve",
+        "frame",
+        "remake",
+        "export",
+        "brief",
+        "stills",
+    ):
         assert command in done.stdout
 
 
@@ -108,6 +120,52 @@ def test_an_unattended_video_from_the_cli(tmp_path: Path, capsys: pytest.Capture
     assert hmv.open_project(folder).record().approve == "auto"
     assert main(["run", folder, "--fake-models"]) == 0
     assert "completed" in capsys.readouterr().out
+
+
+def test_a_provided_video_from_the_command_line(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """`new --stills provided` (0036): the run waits after the lyrics; `brief` prints the brief's folder;
+    `stills` imports a zip and prints its findings; approve and resume make the video from it."""
+    song = make_song(tmp_path / "song.wav", 12_000)
+    lyrics = tmp_path / "lyrics.txt"
+    lyrics.write_text("one two three four five six")
+    new = ["new", "Given", "--song", str(song), "--projects", str(tmp_path / "p"), "--lyrics", str(lyrics)]
+    assert main([*new, "--stills", "provided", "--prepare"]) == 1
+    assert "nothing to prepare" in capsys.readouterr().err
+    assert main([*new, "--stills", "provided"]) == 0
+    folder = capsys.readouterr().out.strip()
+    project = hmv.open_project(folder)
+    assert project.settings.stills == "provided"
+    assert main(["brief", folder]) == 1
+    assert "approve the lyrics first" in capsys.readouterr().err
+    assert main(["run", folder, "--fake-models"]) == 0
+    assert main(["approve", folder]) == 0
+    assert main(["resume", folder, "--fake-models"]) == 0
+    assert "waiting for review_stills" in capsys.readouterr().out
+    assert main(["brief", folder]) == 0
+    brief = Path(capsys.readouterr().out.strip())
+    assert (brief / "brief.md").is_file() and "metadata.json" in (brief / "brief.md").read_text()
+
+    from tests.e2e.test_ac85_stills_provided import make_zip, tiled
+
+    timeline = hmv.Timeline.model_validate_json((brief / "transcript.json").read_bytes())
+    rows = tiled(timeline)
+    rows[1]["start_ms"] += 50
+    assert main(["stills", folder, str(make_zip(tmp_path / "gap.zip", rows))]) == 1
+    out = capsys.readouterr().out
+    assert "gap" in out and "import a zip that fixes them" in out
+    assert main(["approve", folder]) == 1
+    assert "gap" in capsys.readouterr().err
+    assert main(["stills", folder, str(make_zip(tmp_path / "good.zip", tiled(timeline)))]) == 0
+    assert "approve the stills, then resume" in capsys.readouterr().out
+    assert main(["check-shots", folder]) == 0
+    capsys.readouterr()
+    assert main(["approve", folder]) == 0
+    assert "approved review_stills" in capsys.readouterr().out
+    assert main(["resume", folder, "--fake-models"]) == 0
+    assert "completed" in capsys.readouterr().out
+    assert main(["status", folder, "--json"]) == 0
+    state = json.loads(capsys.readouterr().out)
+    assert [s["name"] for s in state["stages"]] == list(hmv.PROVIDED_STAGES)
 
 
 def test_errors_exit_with_one(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

@@ -14,6 +14,12 @@ const GROUPS = [
   ["Clips", ["clips", "finish"]],
   ["The video", ["assemble"]],
 ];
+const PROVIDED_GROUPS = [ // a project whose stills are provided (0036)
+  ["Timed lyrics", ["measure", "transcribe", "lyrics", "check_lyrics"]],
+  ["The brief", ["brief"]],
+  ["Clips", ["clips", "finish"]],
+  ["The video", ["assemble"]],
+];
 const STARTED = new Set(["running", "done", "failed", "paused", "awaiting_review", "interrupted", "blocked"]);
 
 function marker(stage) {
@@ -50,7 +56,7 @@ export function pipeline(ctx) {
   return h("section", { class: "panel" },
     h("div", { class: "panel-head" }, h("h2", {}, "Pipeline"), h("span", { class: "muted small" }, `${done} of ${stages.length} stages done`)),
     overallDetail(ctx.project),
-    GROUPS.map(([title, names]) => h("div", { class: "stage-group" }, h("div", { class: "eyebrow" }, title),
+    (ctx.project.stills === "provided" ? PROVIDED_GROUPS : GROUPS).map(([title, names]) => h("div", { class: "stage-group" }, h("div", { class: "eyebrow" }, title),
       h("ol", { class: "stages" }, names.map((name) => {
         const stage = stages.find((s) => s.name === name);
         const detail = stageDetail(ctx, stage);

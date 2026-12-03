@@ -14,6 +14,7 @@ import { closeScenes, routeScenes, scenesView } from "./scenes.js";
 import { clipsView } from "./clips.js";
 import { previewView } from "./preview.js";
 import { closeScene, refreshScene } from "./scene.js";
+import { stillsView } from "./stills.js";
 import { videoView } from "./video.js";
 
 const VIEWS = {
@@ -21,16 +22,25 @@ const VIEWS = {
   lyrics: ["Lyrics", lyricsView],
   plan: ["Plan", planView], // 0027
   scenes: ["Scenes", scenesView], // Hone Frame's workspace (0027)
+  stills: ["Stills", stillsView], // a provided project: instead of Plan and Scenes (0036)
   clips: ["Clips", clipsView], // 0024
   preview: ["Preview", previewView], // 0024
   video: ["Video", videoView],
 };
+const PLANNED = ["plan", "scenes"];
+
+// The views of this project: a provided project has the Stills view instead of Plan and Scenes (0036).
+export function viewsOf(project) {
+  const provided = project?.stills === "provided";
+  return Object.fromEntries(Object.entries(VIEWS).filter(([key]) => (provided ? !PLANNED.includes(key) : key !== "stills")));
+}
 
 function counts(records) {
   const files = Object.values(records.shot_files);
   return {
     lyrics: records.timeline?.lines.length,
     plan: records.shots?.shots.length,
+    stills: records.shots?.shots.length,
     scenes: records.plan?.items,
     clips: files.filter((f) => f.finish).length || null,
   };
@@ -38,7 +48,7 @@ function counts(records) {
 
 function tabs(ctx) {
   const count = counts(ctx.records);
-  return h("nav", { class: "tabs", "aria-label": "Project views" }, Object.entries(VIEWS).map(([key, [label]]) =>
+  return h("nav", { class: "tabs", "aria-label": "Project views" }, Object.entries(viewsOf(ctx.project)).map(([key, [label]]) =>
     h("a", { href: `#/p/${ctx.id}${key === "overview" ? "" : `/${key}`}`, "aria-current": key === ctx.view ? "page" : null },
       icon(key), label, count[key] ? h("span", { class: "count" }, count[key]) : null)));
 }
@@ -81,6 +91,7 @@ function autoToggle(ctx) {
 // "Prepare only" (0028 §6): the run stops before the scenes, every step that needs the internet done.
 function prepareToggle(ctx) {
   const { project } = ctx;
+  if (project.stills === "provided") return null; // nothing to prepare: the run waits for the zip (0036)
   if (project.status === "completed" || project.prepared || project.run.stages.some((s) => s.name === "scenes" && s.status !== "not_started" && s.status !== "pending")) return null;
   const box = h("input", { type: "checkbox", checked: !!project.prepare });
   box.addEventListener("change", async () => {
@@ -129,8 +140,10 @@ export async function projectView(main, id, view, rest = []) {
   const page = h("div", { class: "page" });
   let shown = "";
   ctx.render = () => {
+    const views = viewsOf(ctx.project);
+    if (!views[ctx.view]) ctx.view = "overview"; // a view the project does not have (Plan of a provided project)
     ctx.gallery = []; // the pictures and clips the view shows, in order, for the viewer (0003)
-    page.replaceChildren(header(ctx), tabs(ctx), h("div", { class: "view" }, VIEWS[ctx.view][1](ctx)));
+    page.replaceChildren(header(ctx), tabs(ctx), h("div", { class: "view" }, views[ctx.view][1](ctx)));
     tickClocks();
   };
   ctx.refresh = async () => {

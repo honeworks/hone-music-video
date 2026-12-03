@@ -89,11 +89,12 @@ export const LABELS = {
 export const STAGE_NAMES = {
   measure: "Measure the song", transcribe: "Hear the words", lyrics: "Time the lyrics",
   check_lyrics: "Check the lyrics", plan: "Plan the scenes", check_plan: "Check the shot list",
-  scenes: "Make the scenes", clips: "Clips", finish: "Finish", assemble: "Assemble",
+  scenes: "Make the scenes", brief: "Write the brief", clips: "Clips", finish: "Finish", assemble: "Assemble",
 };
 
 export const GATE_NAMES = {
   review_lyrics: "Review the timed lyrics", review_plan: "Review the plan", review_scenes: "Review the scenes",
+  review_stills: "Review the stills", // a provided project (0036)
 };
 
 // When a running stage started: its record, else the run's step_started event (the record has no start

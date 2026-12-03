@@ -19,8 +19,8 @@ from urllib.parse import parse_qs, unquote, urlsplit
 
 import hone_flow as fk
 
-from hone_music_video import frame_stages, runs_pause
-from hone_music_video._dashboard_api import project_at, route
+from hone_music_video import frame_stages, runs_pause, stills_brief
+from hone_music_video._dashboard_api import project_at, route, stills_uploaded
 from hone_music_video._dashboard_files import copy, frame_thumbnail, reply, servable
 from hone_music_video._dashboard_frame import frame_route
 from hone_music_video._dashboard_runner import Runner
@@ -46,6 +46,17 @@ PAGE_CSP = "default-src 'self'; img-src 'self' data:; style-src 'self'; script-s
 LOG = logging.getLogger("hone_music_video")
 CLOSE_WAIT_S = 60  # the runner's time to end after Stop, so each session stops its ComfyUI (0025 §3)
 MAX_BODY = 256 * 1024 * 1024  # a song and its sheets, base64-encoded
+MAX_ZIP = 2 * 1024**3  # a zip of stills, sent as it is (0036 §5)
+ZIP_CHUNK = 1 << 20
+
+
+def zip_length(header: str | None) -> int:
+    """The upload's size from its Content-Length: a whole number above zero, or refused."""
+    if header is None or not (header.strip().isascii() and header.strip().isdigit()) or int(header) == 0:
+        raise InvalidInput("send the zip as the request's body, with its Content-Length")
+    return int(header)
+
+
 STATUS: dict[type[Exception], HTTPStatus] = {
     InvalidInput: HTTPStatus.BAD_REQUEST,
     NotFound: HTTPStatus.NOT_FOUND,
@@ -184,6 +195,10 @@ class Handler(BaseHTTPRequestHandler):
                 self._events(project_id)
             case _, ["", "api", "projects", project_id, "frame", *rest]:
                 self._frame(method, project_id, rest, query)
+            case "GET", ["", "api", "projects", project_id, "brief"]:  # the brief, zipped (0036 §3)
+                self._brief(project_id)
+            case "POST", ["", "api", "projects", project_id, "stills"]:  # a zip of stills (0036 §5)
+                self._stills(project_id, query)
             case _, ["", "api", *_]:
                 self._api(method, path.removeprefix("/api"))
             case "GET", ["", "files", *_]:
@@ -230,6 +245,57 @@ class Handler(BaseHTTPRequestHandler):
                 {"error": f"internal error: {type(error).__name__}"},
             )
         self._json(status, data)
+
+    def _brief(self, project_id: str) -> None:
+        """The brief's files as one zip to download (0036 §3)."""
+        try:
+            project = project_at(self.app.projects, project_id)
+            body = stills_brief.brief_zip(project)
+        except MusicVideoError as error:
+            self._json(STATUS.get(type(error), HTTPStatus.BAD_REQUEST), {"error": str(error)})
+            return
+        headers = {"Content-Disposition": f'attachment; filename="{project_id}-brief.zip"'}
+        self._send(HTTPStatus.OK, body, "application/zip", headers)
+
+    def _stills(self, project_id: str, query: dict[str, str]) -> None:
+        """A zip of stills with its metadata, the request's body as it is, written to the project's
+        `current/uploads/` as it arrives, then imported (0036 §5)."""
+        try:
+            length = zip_length(self.headers.get("Content-Length"))
+        except InvalidInput as error:
+            self.close_connection = True  # the body, if any, is left unread
+            self._json(HTTPStatus.BAD_REQUEST, {"error": str(error)})
+            return
+        if length > MAX_ZIP:
+            self._json(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, {"error": "the zip is too large"})
+            return
+        try:
+            project = project_at(self.app.projects, project_id)
+            incoming = (
+                project.current / "uploads" / f".incoming-{threading.get_ident()}-{int(time.time())}.zip"
+            )
+            incoming.parent.mkdir(parents=True, exist_ok=True)
+            try:
+                with incoming.open("wb") as out:
+                    left = length
+                    while left > 0:
+                        chunk = self.rfile.read(min(ZIP_CHUNK, left))
+                        if not chunk:
+                            raise InvalidInput("the upload ended early; send the whole zip")
+                        out.write(chunk)
+                        left -= len(chunk)
+                name = Path(query.get("name") or "stills.zip").name
+                result = stills_uploaded(project, self.app.runner, incoming, name)
+            finally:
+                incoming.unlink(missing_ok=True)
+        except (MusicVideoError, fk.HoneFlowError) as error:
+            status = STATUS.get(type(error), HTTPStatus.BAD_REQUEST)
+            self._json(status, {"error": str(error), "problems": getattr(error, "problems", [])})
+        except Exception as error:
+            LOG.exception("dashboard stills upload for %s failed", project_id)
+            self._json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": f"internal error: {type(error).__name__}"})
+        else:
+            self._json(HTTPStatus.OK, result)
 
     def _body(self, length: int) -> Any:
         raw = self.rfile.read(length) if length else b""

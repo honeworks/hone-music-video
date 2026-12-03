@@ -95,11 +95,27 @@ export function readSettings(form) {
   const value = (id) => form.querySelector(`#${id}`).value.trim();
   const frame = [...form.querySelectorAll("#model-frame input:checked")].map((box) => box.value);
   const models = { ...Object.fromEntries(Object.keys(ROLES).map((role) => [role, value(`model-${role}`)])), frame };
+  const stills = form.querySelector("#stills-provided")?.checked ? "provided" : "planned"; // 0036
   return {
     ...readLook(form), aspect_ratio: value("aspect_ratio"), resolution: Number(value("resolution")),
     fps: Number(value("fps")), min_shot_ms: parseMs(value("min_shot")), max_shot_ms: parseMs(value("max_shot")),
-    language: value("language") || null, models,
+    language: value("language") || null, stills, models,
   };
+}
+
+// "Stills provided" (0036): the brief after the lyrics, a zip of stills in, the video from there. With it
+// on, the scenes' image models and "Prepare only" have no part.
+function stillsChoice() {
+  const box = h("input", { type: "checkbox", id: "stills-provided" });
+  box.addEventListener("change", () => {
+    const form = box.closest("form"); // the form exists once the page is built
+    form.querySelector("#model-frame").hidden = box.checked;
+    form.querySelector("#prepare-choice").hidden = box.checked;
+    if (box.checked) form.querySelector("#prepare").checked = false;
+  });
+  return h("label", { class: "panel switch-row" }, box,
+    h("span", { class: "grow" }, h("strong", {}, "Stills provided (I make the pictures elsewhere)"),
+      h("span", { class: "hint" }, "After the lyrics are timed and approved, the run writes a brief for the planner you use and waits. You upload one zip: metadata.json (each shot's times, still and motion prompt) and the stills. The clips and the video follow; no scene is planned or drawn here.")));
 }
 
 // The models that forbid commercial use (0021), listed above Start: a notice that asks nothing.
@@ -137,7 +153,7 @@ function autoChoice() {
 
 // "Prepare only" (0028 §6): every hosted call now (lyrics, plan), the pictures and clips later, offline.
 function prepareChoice() {
-  return h("label", { class: "panel switch-row" }, h("input", { type: "checkbox", id: "prepare" }),
+  return h("label", { class: "panel switch-row", id: "prepare-choice" }, h("input", { type: "checkbox", id: "prepare" }),
     h("span", { class: "grow" }, h("strong", {}, "Prepare only (to run offline later)"),
       h("span", { class: "hint" }, "Makes the lyrics and the plan (the steps that need the internet), then waits. When several videos are prepared, \u201cRun all prepared\u201d on the Videos page makes them one after another, without stopping.")));
 }
@@ -157,7 +173,7 @@ export async function newVideoView(main) {
       field("Story notes", h("textarea", { id: "story", rows: 5, dir: "auto" }), "Optional. What happens: setting, era, the characters' names and relationships."),
       field("Feeling", h("textarea", { id: "feeling", rows: 3, dir: "auto" }), "Optional. What the viewer should feel, and how it changes through the song (\u201cwarm nostalgia that turns to dread; cold resolve at the end\u201d)."),
       sheets.node, poses.node),
-    h("div", { class: "stack" }, settingsPanel(defaults, ratios, paces, menu), autoChoice(), prepareChoice(),
+    h("div", { class: "stack" }, settingsPanel(defaults, ratios, paces, menu), stillsChoice(), autoChoice(), prepareChoice(),
       h("pre", { class: "panel warnings licences", id: "licences", hidden: true }), start));
   watchLicences(form);
   watchSent(form);
