@@ -13,9 +13,9 @@ Part of **[honeworks](https://github.com/honeworks)**: small, standalone tools f
 workflows. Built on [hone-flow](https://github.com/honeworks/hone-flow) (runs you can resume) and
 [hone-models](https://github.com/honeworks/hone-models) (one layer for local and hosted models).
 
-> **Status: 0.1 built, not released yet.** Every stage runs: timed lyrics, the plan, the scenes (Hone
-> Frame's workspace, changes 0027 to 0033, experimental), clips, finishing and the assembly, with the
-> dashboard. The design is in [design/current.md](design/current.md); its record is
+> **Status: 0.1, [on PyPI](https://pypi.org/project/hone-music-video/).** Every stage runs: timed
+> lyrics, the plan, the scenes (Hone Frame's workspace, changes 0027 to 0033, experimental), clips,
+> finishing and the assembly, with the dashboard. The design is in [design/current.md](design/current.md); its record is
 > [design/changes/0001](design/changes/0001-initial-design.md). A guide per stage is in [docs/](docs/).
 
 ## Made with it: *Midnight Mambo Shoes*
